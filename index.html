@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RepoRoam: explore GitHub by what you love</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧭</text></svg>" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo">🧭</span>
+      <div>
+        <h1>RepoRoam</h1>
+        <p class="tagline">Wander GitHub by what you're into. No doom scrolling: a handful at a time.</p>
+      </div>
+    </div>
+    <nav class="top-actions">
+      <button id="savedBtn" class="ghost">⭐ Saved <span id="savedCount" class="pill">0</span></button>
+      <button id="settingsBtn" class="ghost" aria-label="Settings">⚙️</button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>1. Pick your worlds</h2>
+      <div id="interests" class="chips" role="group" aria-label="Interests"></div>
+      <form id="customForm" class="custom">
+        <input id="customTopic" placeholder="Or add any GitHub topic, e.g. knitting, rust-gamedev" autocomplete="off" />
+        <button type="submit" class="ghost">+ Add</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2>2. Choose a vibe</h2>
+      <div id="vibes" class="vibes" role="radiogroup" aria-label="Vibe"></div>
+      <div class="row options">
+        <label>Language
+          <select id="language">
+            <option value="">Any</option>
+            <option>JavaScript</option><option>TypeScript</option><option>Python</option>
+            <option>Rust</option><option>Go</option><option>C</option><option>C++</option>
+            <option>Java</option><option>Kotlin</option><option>Swift</option><option>Ruby</option>
+            <option>Lua</option><option>Zig</option><option>Shell</option><option>HTML</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="hideSeen" checked /> Hide repos I've already seen</label>
+      </div>
+    </section>
+
+    <div class="explore-bar">
+      <button id="exploreBtn" class="primary">✨ Show me 9 repos</button>
+      <button id="surpriseBtn" class="ghost">🎲 Surprise me</button>
+      <span id="status" class="status" role="status" aria-live="polite"></span>
+    </div>
+
+    <section id="feed" class="feed" aria-live="polite"></section>
+    <div class="more-wrap"><button id="moreBtn" class="ghost" hidden>Deal another hand →</button></div>
+  </main>
+
+  <aside id="savedDrawer" class="drawer" hidden>
+    <div class="drawer-head">
+      <h2>⭐ Saved repos</h2>
+      <button id="closeSaved" class="ghost" aria-label="Close">✕</button>
+    </div>
+    <div class="drawer-tools">
+      <button id="exportSaved" class="ghost small">Copy as Markdown</button>
+      <button id="clearSeen" class="ghost small">Reset "seen" history</button>
+    </div>
+    <ul id="savedList" class="saved-list"></ul>
+  </aside>
+
+  <dialog id="settings">
+    <form method="dialog">
+      <h2>Settings</h2>
+      <p>Without a token, GitHub allows about 10 searches per minute. To raise that, paste a
+        <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token</a>
+        with no extra permissions (public read-only is enough). It stays in this browser's local storage and is sent only to api.github.com.</p>
+      <input id="token" type="password" placeholder="github_pat_…" autocomplete="off" />
+      <div class="row end">
+        <button value="clear" class="ghost">Remove token</button>
+        <button value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="readme" class="readme">
+    <div class="readme-head">
+      <h2 id="readmeTitle"></h2>
+      <form method="dialog"><button class="ghost" aria-label="Close">✕</button></form>
+    </div>
+    <div id="readmeBody" class="readme-body"></div>
+  </dialog>
+
+  <template id="cardTpl">
+    <article class="card">
+      <div class="card-top">
+        <img class="avatar" alt="" loading="lazy" width="36" height="36" />
+        <div class="title-wrap">
+          <a class="name" target="_blank" rel="noopener"></a>
+          <span class="owner"></span>
+        </div>
+        <span class="world"></span>
+      </div>
+      <p class="desc"></p>
+      <div class="topics"></div>
+      <div class="meta"></div>
+      <div class="card-actions">
+        <button class="save ghost small">☆ Save</button>
+        <button class="peek ghost small">📖 Peek README</button>
+        <button class="skip ghost small" title="Not for me">✕</button>
+      </div>
+    </article>
+  </template>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
