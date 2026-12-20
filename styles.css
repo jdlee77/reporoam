@@ -303,6 +303,8 @@ dialog.share textarea {
 }
 dialog.share .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--muted); }
 dialog.share .check input { width: auto; margin: 0; }
+dialog.share #shareLink { font: 0.8rem ui-monospace, monospace; color: var(--muted); text-overflow: ellipsis; }
+.shared-desc.loading { opacity: 0.5; font-style: italic; }
 .share-actions { display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
 .share-actions button { flex: 1 1 140px; }
 .small-print { font-size: 0.8rem; margin: 12px 0 0; }

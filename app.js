@@ -834,48 +834,79 @@ async function exportSaved() {
 }
 
 // ---------- Sharing lists ----------
-// A shared list lives entirely in the link's #fragment (never sent to any server):
-// JSON -> deflate (when the browser supports it) -> base64url.
+// A shared list lives entirely in the link's #fragment (never sent to any server), as a plain,
+// readable address that carries only what can't be looked up: the list name, the repo names,
+// and an optional name, message and notes. Descriptions, stars and so on are fetched from
+// GitHub when the link is opened, which keeps the link short and normal-looking:
+//
+//   https://example.com/reporoam/#l=Synth+stuff&e=1f39b&by=Sam&r=VCVRack/Rack,vital-synth/vital
+//
+// Older links (#share=...) from the first version still open.
 
-const SHARE_PREFIX = "#share=";
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const clip = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+const LONG_LINK = 1500; // characters; past this, some apps may cut a link short
 
-function b64urlEncode(bytes) {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+// encodeURIComponent, but spaces as "+" and "/" "," left readable.
+const enc = (v) => encodeURIComponent(v).replace(/%20/g, "+").replace(/%2F/gi, "/").replace(/%2C/gi, ",").replace(/~/g, "%7E");
+const dec = (v) => decodeURIComponent(v.replace(/\+/g, "%20"));
+
+// Emoji travel as hex code points ("1f39b" or "2328-fe0f") so they don't balloon into %E2%8C%A8%EF%B8%8F.
+const emojiToHex = (e) => [...e].map((ch) => ch.codePointAt(0).toString(16)).join("-");
+function hexToEmoji(h) {
+  try {
+    const cps = h.split("-").slice(0, 8).map((x) => parseInt(x, 16));
+    return cps.every((n) => n > 0x7f && n <= 0x10ffff) ? String.fromCodePoint(...cps) : "";
+  } catch { return ""; }
 }
+
+function buildShareUrl(list, { from, message, withNotes }) {
+  const items = shareItemsFor(list);
+  const parts = [`l=${enc(list.name)}`];
+  if (list.emoji) parts.push(`e=${emojiToHex(list.emoji)}`);
+  if (from) parts.push(`by=${enc(from)}`);
+  if (message) parts.push(`m=${enc(message)}`);
+  parts.push(`r=${items.map((c) => c.full_name).join(",")}`);
+  if (withNotes && items.some((c) => c.note)) parts.push(`n=${items.map((c) => enc(c.note || "")).join("~")}`);
+  const url = new URL(location.href);
+  return `${url.origin}${url.pathname}#${parts.join("&")}`;
+}
+
+function parseShare(hash) {
+  const q = Object.fromEntries(hash.slice(1).split("&").map((kv) => {
+    const i = kv.indexOf("=");
+    return i < 0 ? [kv, ""] : [kv.slice(0, i), kv.slice(i + 1)];
+  }));
+  const names = (q.r || "").split(",").filter((n) => REPO_RE.test(n)).slice(0, 300);
+  if (!names.length) throw new Error("Not a RepoRoam list");
+  const notes = q.n ? q.n.split("~").map((n) => clip(dec(n), 1000)) : [];
+  return {
+    name: clip(dec(q.l || ""), 40) || "Shared list",
+    emoji: hexToEmoji(q.e || "") || "📁",
+    from: clip(dec(q.by || ""), 40),
+    message: clip(dec(q.m || ""), 280),
+    repos: names.map((full_name, i) => ({ full_name, note: notes[i] || "", loaded: false, stars: 0, topics: [] })),
+  };
+}
+
+// --- Older links: JSON -> deflate -> base64url ---
 function b64urlDecode(str) {
   const bin = atob(str.replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
 }
-async function pipeBytes(bytes, stream) {
-  const out = new Blob([bytes]).stream().pipeThrough(stream);
+async function inflate(bytes) {
+  const out = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
   return new Uint8Array(await new Response(out).arrayBuffer());
 }
-
-async function encodeShare(payload) {
-  const raw = new TextEncoder().encode(JSON.stringify(payload));
-  if (typeof CompressionStream === "function") {
-    return `1.${b64urlEncode(await pipeBytes(raw, new CompressionStream("deflate-raw")))}`;
-  }
-  return `0.${b64urlEncode(raw)}`;
-}
-
-async function decodeShare(code) {
+async function parseLegacyShare(code) {
   const [ver, data] = code.split(".", 2);
   let bytes = b64urlDecode(data || "");
-  if (ver === "1") bytes = await pipeBytes(bytes, new DecompressionStream("deflate-raw"));
+  if (ver === "1") bytes = await inflate(bytes);
   else if (ver !== "0") throw new Error("Unknown link format");
-  return sanitizeShare(JSON.parse(new TextDecoder().decode(bytes)));
-}
-
-// Shared links come from other people: keep only well-formed fields, cap sizes.
-function sanitizeShare(p) {
+  const p = JSON.parse(new TextDecoder().decode(bytes));
   if (!p || typeof p !== "object" || !Array.isArray(p.r)) throw new Error("Not a RepoRoam list");
-  const repos = p.r.slice(0, 300).map((r) => Array.isArray(r) ? r : []).filter((r) => REPO_RE.test(r[0])).map((r) => ({
-    full_name: r[0],
+  const repos = p.r.slice(0, 300).map((r) => (Array.isArray(r) ? r : [])).filter((r) => REPO_RE.test(r[0])).map((r) => ({
+    full_name: r[0], loaded: true,
     description: clip(r[1], 300),
     stars: Number.isFinite(r[2]) ? Math.max(0, Math.floor(r[2])) : 0,
     language: clip(r[3], 40),
@@ -889,23 +920,25 @@ function shareItemsFor(list) {
   return Object.values(state.saved).filter((c) => itemLists(c).includes(list.id)).sort((a, b) => b.savedAt - a.savedAt);
 }
 
-async function buildShareUrl(list) {
-  const payload = {
-    v: 1, n: list.name, e: list.emoji,
-    by: $("#shareFrom").value.trim() || undefined,
-    m: $("#shareMessage").value.trim() || undefined,
-    r: shareItemsFor(list).map((c) => {
-      const row = [c.full_name, clip(c.description || "", 200), c.stars || 0, c.language || "", $("#shareNotes").checked ? c.note || "" : "", (c.topics || []).slice(0, 3)];
-      while (row.length > 1 && (row.at(-1) === "" || (Array.isArray(row.at(-1)) && !row.at(-1).length))) row.pop();
-      return row;
-    }),
-  };
-  const url = new URL(location.href);
-  url.hash = "";
-  return `${url.origin}${url.pathname}${SHARE_PREFIX}${await encodeShare(payload)}`;
+let shareTarget = null;
+
+function currentShareUrl() {
+  return buildShareUrl(shareTarget, {
+    from: $("#shareFrom").value.trim(),
+    message: $("#shareMessage").value.trim(),
+    withNotes: $("#shareNotes").checked,
+  });
 }
 
-let shareTarget = null;
+function refreshSharePreview() {
+  const url = currentShareUrl();
+  $("#shareLink").value = url;
+  const n = url.length;
+  const warn = $("#shareWarn");
+  warn.hidden = n < LONG_LINK;
+  warn.textContent = "That's a long link. Some apps (like SMS) may cut it off. Try shortening the message or leaving the notes out.";
+  $("#shareLen").textContent = `${n} characters`;
+}
 
 function openShare(list) {
   shareTarget = list;
@@ -916,25 +949,17 @@ function openShare(list) {
     : "This list is empty. Add some repos first.";
   $("#shareFrom").value = store.get("rr.shareFrom", "");
   $("#shareMessage").value = "";
-  $("#shareNotes").checked = true;
+  $("#shareNotes").checked = false;
   $("#shareNotes").closest("label").hidden = !items.some((c) => c.note);
   $("#shareNative").hidden = !navigator.share;
   $("#shareNative").disabled = $("#shareCopy").disabled = !items.length;
-  $("#shareWarn").hidden = true;
+  refreshSharePreview();
   $("#shareDialog").showModal();
 }
 
-async function prepareShare() {
-  store.set("rr.shareFrom", $("#shareFrom").value.trim());
-  const url = await buildShareUrl(shareTarget);
-  const warn = $("#shareWarn");
-  warn.hidden = url.length < 6000;
-  warn.textContent = "This is a long link. Most apps handle it fine, but a few (like SMS) may cut it off. Try turning off notes or sharing a smaller list.";
-  return url;
-}
-
 async function shareNative() {
-  const url = await prepareShare();
+  store.set("rr.shareFrom", $("#shareFrom").value.trim());
+  const url = currentShareUrl();
   const who = $("#shareFrom").value.trim();
   try {
     await navigator.share({
@@ -949,12 +974,14 @@ async function shareNative() {
 }
 
 async function shareCopy() {
-  const url = await prepareShare();
+  store.set("rr.shareFrom", $("#shareFrom").value.trim());
+  const url = currentShareUrl();
   try {
     await navigator.clipboard.writeText(url);
     flash($("#shareCopy"), "Link copied ✓");
   } catch {
-    prompt("Copy this link:", url);
+    $("#shareLink").select();
+    flash($("#shareCopy"), "Press Ctrl/⌘+C to copy");
   }
 }
 
@@ -975,7 +1002,8 @@ function sharedToSaved(r, from) {
     full_name: r.full_name, name, owner,
     avatar: `https://avatars.githubusercontent.com/${owner}`,
     url: `https://github.com/${r.full_name}`,
-    description: r.description, stars: r.stars, language: r.language, topics: r.topics,
+    description: r.description || "", stars: r.stars || 0, language: r.language || "", topics: r.topics || [],
+    pushed_at: r.pushed_at, created_at: r.created_at, homepage: r.homepage,
     note: r.note ? `${from || "Friend"}: ${r.note}` : "",
     lists: [], savedAt: Date.now(),
   };
@@ -989,14 +1017,52 @@ function saveShared(r, listId) {
   return item;
 }
 
+// Shared links carry only repo names, so fill in the details from GitHub, a few at a time.
+async function loadSharedDetails(s, rows) {
+  const queue = s.repos.filter((r) => !r.loaded);
+  let rateLimited = false;
+  let dirty = false;
+  const worker = async () => {
+    while (queue.length && incoming === s) {
+      const r = queue.shift();
+      try {
+        const d = await gh(`/repos/${r.full_name}`);
+        if (d) {
+          Object.assign(r, {
+            description: d.description || "", stars: d.stargazers_count, language: d.language || "",
+            topics: d.topics || [], pushed_at: d.pushed_at, created_at: d.created_at, homepage: d.homepage,
+            full_name: d.full_name, loaded: true,
+          });
+          // Saved before the details arrived? Fill them in now.
+          const sv = state.saved[r.full_name];
+          if (sv && !sv.description && !sv.stars) {
+            Object.assign(sv, { description: r.description, stars: r.stars, language: r.language, topics: r.topics, pushed_at: r.pushed_at, created_at: r.created_at, homepage: r.homepage });
+            dirty = true;
+          }
+        } else r.missing = true; // deleted, renamed away, or private
+      } catch (err) {
+        if (err instanceof RateLimitError) { rateLimited = true; queue.length = 0; }
+      }
+      rows.get(r)?.();
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  if (dirty) { persist(); renderSaved(); }
+  const note = $("#sharedNotice");
+  note.hidden = !rateLimited;
+  note.textContent = "GitHub is limiting requests right now, so some details didn't load. The repos are all still here and you can save them.";
+}
+
 function renderIncoming() {
   const s = incoming;
   $("#sharedTitle").textContent = `${s.emoji} ${s.name}`;
   $("#sharedBy").textContent = `${s.from ? `${s.from} shared` : "Someone shared"} ${s.repos.length} repo${s.repos.length === 1 ? "" : "s"} with you`;
   $("#sharedMessage").hidden = !s.message;
   $("#sharedMessage").textContent = s.message ? `“${s.message}”` : "";
+  $("#sharedNotice").hidden = true;
   const ul = $("#sharedList");
   ul.replaceChildren();
+  const rows = new Map(); // repo -> function that refreshes its row
   for (const r of s.repos) {
     const li = document.createElement("li");
     li.className = "saved-item";
@@ -1006,10 +1072,10 @@ function renderIncoming() {
     img.src = `https://avatars.githubusercontent.com/${r.full_name.split("/")[0]}?s=56`;
     const a = Object.assign(document.createElement("a"), { href: `https://github.com/${r.full_name}`, target: "_blank", rel: "noopener", textContent: r.full_name });
     a.addEventListener("click", engaged);
-    const meta = Object.assign(document.createElement("span"), { className: "hint", textContent: [`★ ${fmt.format(r.stars)}`, r.language].filter(Boolean).join(" · ") });
+    const meta = Object.assign(document.createElement("span"), { className: "hint" });
     head.append(img, a, meta);
-    li.append(head);
-    if (r.description) li.append(Object.assign(document.createElement("p"), { textContent: r.description }));
+    const desc = Object.assign(document.createElement("p"), { className: "shared-desc" });
+    li.append(head, desc);
     if (r.note) li.append(Object.assign(document.createElement("p"), { className: "note-text", textContent: `💬 ${s.from || "Note"}: ${r.note}` }));
     const actions = document.createElement("div");
     actions.className = "saved-actions";
@@ -1032,27 +1098,42 @@ function renderIncoming() {
     actions.append(save, read);
     li.append(actions);
     ul.append(li);
+
+    const fill = () => {
+      meta.textContent = r.loaded ? [`★ ${fmt.format(r.stars)}`, r.language].filter(Boolean).join(" · ") : "";
+      desc.textContent = r.missing ? "Couldn't find this repo. It may be private, renamed or deleted."
+        : r.loaded ? r.description : "Loading details…";
+      desc.hidden = !desc.textContent;
+      desc.classList.toggle("loading", !r.loaded && !r.missing);
+    };
+    rows.set(r, fill);
+    fill();
   }
   const all = $("#sharedSaveAll");
   all.disabled = !s.repos.length;
   all.textContent = "⭐ Save all to my lists";
+  all.onclick = saveAllIncoming;
+  loadSharedDetails(s, rows);
 }
 
 function saveAllIncoming() {
   const s = incoming;
   const list = createList(`${s.emoji} ${s.name}`);
-  for (const r of s.repos) saveShared(r, list.id);
+  const found = s.repos.filter((r) => !r.missing); // don't file repos that no longer exist
+  for (const r of found) saveShared(r, list.id);
   persist();
   renderSaved();
-  renderIncoming();
+  const skipped = s.repos.length - found.length;
   const btn = $("#sharedSaveAll");
   btn.textContent = `✓ Saved to “${list.emoji} ${list.name}”. Open it`;
+  if (skipped) $("#sharedNotice").textContent = `${skipped} repo${skipped === 1 ? " wasn't" : "s weren't"} saved because ${skipped === 1 ? "it" : "they"} couldn't be found.`, $("#sharedNotice").hidden = false;
   btn.onclick = () => {
     closeIncoming();
     state.savedView = list.id;
     renderSaved();
     $("#savedDrawer").hidden = false;
   };
+  document.querySelectorAll("#sharedList .save").forEach((b) => b.isConnected && b.classList.add("on"));
 }
 
 function closeIncoming() {
@@ -1060,17 +1141,17 @@ function closeIncoming() {
 }
 
 async function checkIncomingShare() {
-  if (!location.hash.startsWith(SHARE_PREFIX)) return;
-  const code = location.hash.slice(SHARE_PREFIX.length);
+  const hash = location.hash;
+  const legacy = hash.startsWith("#share=");
+  if (!legacy && !hash.startsWith("#l=")) return;
   history.replaceState(null, "", location.pathname + location.search); // tidy the address bar
   try {
-    incoming = await decodeShare(code);
+    incoming = legacy ? await parseLegacyShare(hash.slice(7)) : parseShare(hash);
   } catch {
     setStatus("That shared link looks broken or incomplete. Ask your friend to send it again.", "error");
     return;
   }
   renderIncoming();
-  $("#sharedSaveAll").onclick = saveAllIncoming;
   $("#sharedDialog").showModal();
 }
 
@@ -1212,6 +1293,8 @@ function init() {
   });
 
   $("#shareCopy").onclick = shareCopy;
+  for (const id of ["#shareFrom", "#shareMessage", "#shareNotes"]) $(id).addEventListener("input", refreshSharePreview);
+  $("#shareLink").addEventListener("focus", (e) => e.target.select());
   $("#shareNative").onclick = shareNative;
   $("#sharedClose").onclick = closeIncoming;
   $("#sharedBrowse").onclick = closeIncoming;
