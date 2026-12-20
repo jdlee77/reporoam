@@ -78,16 +78,30 @@
     </div>
   </main>
 
-  <aside id="savedDrawer" class="drawer" hidden>
+  <aside id="savedDrawer" class="drawer" hidden aria-label="Saved repos">
     <div class="drawer-head">
       <h2>⭐ Saved repos</h2>
       <button id="closeSaved" class="ghost" aria-label="Close">✕</button>
     </div>
+    <input id="savedSearch" class="saved-search" type="search" placeholder="Search saved repos and notes…" autocomplete="off" />
+    <div id="listTabs" class="list-tabs" role="tablist" aria-label="Lists"></div>
+    <div id="listBar" class="list-bar" hidden></div>
+    <div class="saved-toolbar">
+      <span id="savedSummary" class="hint"></span>
+      <label>Sort
+        <select id="savedSort">
+          <option value="saved">Recently saved</option>
+          <option value="stars">Most stars</option>
+          <option value="name">Name A–Z</option>
+          <option value="updated">Recently updated</option>
+        </select>
+      </label>
+    </div>
+    <ul id="savedList" class="saved-list"></ul>
     <div class="drawer-tools">
       <button id="exportSaved" class="ghost small">Copy as Markdown</button>
       <button id="clearSeen" class="ghost small">Reset "seen" history</button>
     </div>
-    <ul id="savedList" class="saved-list"></ul>
   </aside>
 
   <dialog id="settings">
@@ -145,6 +159,7 @@
         <button class="peek ghost small">📖 Peek README</button>
         <button class="skip ghost small" title="Not for me">✕</button>
       </div>
+      <div class="quick-lists" hidden></div>
     </article>
   </template>
 

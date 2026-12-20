@@ -33,7 +33,15 @@ const state = {
   vibe: store.get("rr.vibe", "gems"),
   language: store.get("rr.language", ""),
   hideSeen: store.get("rr.hideSeen", true),
-  saved: store.get("rr.saved", {}),            // full_name -> repo summary
+  saved: store.get("rr.saved", {}),            // full_name -> repo summary + {lists: [ids], note}
+  lists: store.get("rr.lists", null) ?? [       // folders for saved repos; a repo can be in several
+    { id: "l-try", name: "To try", emoji: "🧪" },
+    { id: "l-fav", name: "Favorites", emoji: "❤️" },
+    { id: "l-learn", name: "Learn from", emoji: "📚" },
+  ],
+  savedView: "all",                            // "all" | "unsorted" | list id
+  savedQuery: "",
+  savedSort: store.get("rr.savedSort", "saved"),
   seen: new Set(store.get("rr.seen", [])),
   token: store.get("rr.token", ""),
   doomMinutes: store.get("rr.doomMinutes", 10),
@@ -53,6 +61,8 @@ function persist() {
   store.set("rr.language", state.language);
   store.set("rr.hideSeen", state.hideSeen);
   store.set("rr.saved", state.saved);
+  store.set("rr.lists", state.lists);
+  store.set("rr.savedSort", state.savedSort);
   store.set("rr.seen", [...state.seen].slice(-3000));
   store.set("rr.doomMinutes", state.doomMinutes);
 }
@@ -417,17 +427,28 @@ function cardEl(c, { animateIndex = 0 } = {}) {
   }
 
   const save = node.querySelector(".save");
+  const quick = node.querySelector(".quick-lists");
   const syncSave = () => {
-    const on = !!state.saved[c.full_name];
-    save.textContent = on ? "★ Saved" : "☆ Save";
-    save.classList.toggle("on", on);
+    const item = state.saved[c.full_name];
+    save.textContent = item ? "★ Saved" : "☆ Save";
+    save.classList.toggle("on", !!item);
+    if (!item) { quick.hidden = true; return; }
+    if (!quick.hidden) {
+      const label = Object.assign(document.createElement("span"), { className: "quick-label", textContent: "Add to a list:" });
+      quick.replaceChildren(label, listPicker(item));
+    }
   };
+  node._syncSave = syncSave;
   syncSave();
   save.onclick = () => {
-    if (state.saved[c.full_name]) delete state.saved[c.full_name];
-    else { state.saved[c.full_name] = { ...c, savedAt: Date.now() }; engaged(); }
+    if (state.saved[c.full_name]) {
+      delete state.saved[c.full_name];
+    } else {
+      state.saved[c.full_name] = { ...c, savedAt: Date.now(), lists: [], note: "" };
+      quick.hidden = false; // offer to file it right away
+      engaged();
+    }
     persist();
-    syncSave();
     renderSaved();
   };
   node.querySelector(".peek").onclick = () => { engaged(); openReadme(c); };
@@ -545,43 +566,262 @@ const doom = {
 
 function engaged() { doom.reset(); }
 
-// ---------- Saved drawer ----------
+// ---------- Saved repos: lists, notes, search ----------
+
+const listById = (id) => state.lists.find((l) => l.id === id);
+const itemLists = (item) => (item.lists || []).filter(listById);
+
+function splitEmoji(raw) {
+  const m = raw.trim().match(/^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)\s*(.*)$/u);
+  return m ? { emoji: m[1], name: m[2].trim() } : { emoji: "📁", name: raw.trim() };
+}
+
+function createList(raw) {
+  const { emoji, name } = splitEmoji(raw);
+  if (!name) return null;
+  const existing = state.lists.find((l) => l.name.toLowerCase() === name.toLowerCase());
+  if (existing) return existing;
+  const list = { id: `l-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, name: name.slice(0, 40), emoji };
+  state.lists.push(list);
+  return list;
+}
+
+function toggleInList(item, listId) {
+  item.lists = itemLists(item);
+  item.lists = item.lists.includes(listId) ? item.lists.filter((x) => x !== listId) : [...item.lists, listId];
+  persist();
+  renderSaved();
+}
+
+// A row of toggle chips (one per list) plus an inline "+ New list" field.
+function listPicker(item) {
+  const wrap = document.createElement("div");
+  wrap.className = "list-picker";
+  for (const l of state.lists) {
+    const on = itemLists(item).includes(l.id);
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "list-chip", textContent: `${l.emoji} ${l.name}` });
+    b.setAttribute("aria-pressed", on);
+    b.onclick = () => toggleInList(item, l.id);
+    wrap.append(b);
+  }
+  wrap.append(newListControl((list) => toggleInList(item, list.id)));
+  return wrap;
+}
+
+function newListControl(onCreate, label = "+ New list") {
+  const btn = Object.assign(document.createElement("button"), { type: "button", className: "list-chip add", textContent: label });
+  btn.onclick = () => {
+    const form = document.createElement("form");
+    form.className = "new-list-form";
+    const input = Object.assign(document.createElement("input"), { placeholder: "e.g. 🎸 Music gear", maxLength: 44, autocomplete: "off" });
+    input.setAttribute("aria-label", "New list name");
+    form.append(input);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const list = createList(input.value);
+      if (list) onCreate(list);
+      else form.replaceWith(btn);
+    };
+    input.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); form.replaceWith(btn); } });
+    btn.replaceWith(form);
+    input.focus();
+  };
+  return btn;
+}
+
+function savedItems() {
+  const q = state.savedQuery.trim().toLowerCase();
+  let items = Object.values(state.saved);
+  if (state.savedView === "unsorted") items = items.filter((c) => !itemLists(c).length);
+  else if (state.savedView !== "all") items = items.filter((c) => itemLists(c).includes(state.savedView));
+  if (q) {
+    items = items.filter((c) =>
+      [c.full_name, c.description, c.note, c.language, ...(c.topics || []), ...itemLists(c).map((id) => listById(id).name)]
+        .filter(Boolean).join(" ").toLowerCase().includes(q));
+  }
+  const by = {
+    saved: (a, b) => b.savedAt - a.savedAt,
+    stars: (a, b) => b.stars - a.stars,
+    name: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+    updated: (a, b) => new Date(b.pushed_at) - new Date(a.pushed_at),
+  }[state.savedSort] || ((a, b) => b.savedAt - a.savedAt);
+  return items.sort(by);
+}
+
+function renderListTabs() {
+  const all = Object.values(state.saved);
+  const tabs = $("#listTabs");
+  tabs.replaceChildren();
+  const tab = (view, text, count) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "list-tab" });
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", state.savedView === view);
+    b.append(text, Object.assign(document.createElement("span"), { className: "count", textContent: count }));
+    b.onclick = () => { state.savedView = view; renderSaved(); };
+    tabs.append(b);
+  };
+  tab("all", "All ", all.length);
+  tab("unsorted", "📥 Unsorted ", all.filter((c) => !itemLists(c).length).length);
+  for (const l of state.lists) tab(l.id, `${l.emoji} ${l.name} `, all.filter((c) => itemLists(c).includes(l.id)).length);
+  tabs.append(newListControl((list) => { state.savedView = list.id; persist(); renderSaved(); }));
+}
+
+function renderListBar() {
+  const bar = $("#listBar");
+  const list = listById(state.savedView);
+  bar.hidden = !list;
+  bar.replaceChildren();
+  if (!list) return;
+  const title = Object.assign(document.createElement("strong"), { textContent: `${list.emoji} ${list.name}` });
+  const rename = Object.assign(document.createElement("button"), { type: "button", className: "ghost small", textContent: "✏️ Rename" });
+  rename.onclick = () => {
+    const form = document.createElement("form");
+    form.className = "new-list-form";
+    const input = Object.assign(document.createElement("input"), { value: `${list.emoji} ${list.name}`, maxLength: 44 });
+    input.setAttribute("aria-label", "List name");
+    form.append(input);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const { emoji, name } = splitEmoji(input.value);
+      if (name) { list.name = name.slice(0, 40); list.emoji = emoji; persist(); }
+      renderSaved();
+    };
+    title.replaceWith(form);
+    rename.hidden = true;
+    input.focus();
+    input.select();
+  };
+  const del = Object.assign(document.createElement("button"), { type: "button", className: "ghost small danger", textContent: "🗑 Delete list" });
+  del.onclick = () => {
+    if (!confirm(`Delete the list "${list.name}"? The repos in it stay saved.`)) return;
+    state.lists = state.lists.filter((l) => l !== list);
+    for (const c of Object.values(state.saved)) c.lists = itemLists(c);
+    state.savedView = "all";
+    persist();
+    renderSaved();
+  };
+  bar.append(title, rename, del);
+}
+
+function savedItemEl(c) {
+  const li = document.createElement("li");
+  li.className = "saved-item";
+
+  const head = document.createElement("div");
+  head.className = "saved-head";
+  const img = Object.assign(document.createElement("img"), { className: "avatar", alt: "", loading: "lazy", width: 28, height: 28 });
+  img.src = `${c.avatar}${c.avatar.includes("?") ? "&" : "?"}s=56`;
+  const a = Object.assign(document.createElement("a"), { href: c.url, target: "_blank", rel: "noopener", textContent: c.full_name });
+  a.addEventListener("click", engaged);
+  const stars = Object.assign(document.createElement("span"), { className: "hint", textContent: `★ ${fmt.format(c.stars)}` });
+  head.append(img, a, stars);
+
+  const desc = Object.assign(document.createElement("p"), { textContent: c.description || "" });
+
+  const chips = document.createElement("div");
+  chips.className = "item-lists";
+  for (const id of itemLists(c)) {
+    const l = listById(id);
+    const chip = Object.assign(document.createElement("button"), { type: "button", className: "list-chip small-chip", textContent: `${l.emoji} ${l.name}`, title: `Show ${l.name}` });
+    chip.onclick = () => { state.savedView = id; renderSaved(); };
+    chips.append(chip);
+  }
+
+  const note = document.createElement("div");
+  note.className = "note";
+  const noteText = Object.assign(document.createElement("p"), { className: "note-text", textContent: c.note ? `📝 ${c.note}` : "" });
+  noteText.hidden = !c.note;
+  note.append(noteText);
+
+  const actions = document.createElement("div");
+  actions.className = "saved-actions";
+  const listsBtn = Object.assign(document.createElement("button"), { type: "button", className: "ghost small", textContent: "🗂 Lists" });
+  listsBtn.setAttribute("aria-expanded", "false");
+  const noteBtn = Object.assign(document.createElement("button"), { type: "button", className: "ghost small", textContent: "📝 Note", title: c.note ? "Edit note" : "Add a note" });
+  const peek = Object.assign(document.createElement("button"), { type: "button", className: "ghost small", textContent: "📖 Read", title: "Peek at the README" });
+  peek.onclick = () => { engaged(); openReadme(c); };
+  const rm = Object.assign(document.createElement("button"), { type: "button", className: "ghost small danger", textContent: "🗑" });
+  rm.setAttribute("aria-label", `Remove ${c.full_name} from saved`);
+  rm.append(Object.assign(document.createElement("span"), { className: "del-label", textContent: " Remove" }));
+  rm.onclick = () => { delete state.saved[c.full_name]; persist(); renderSaved(); };
+  actions.append(listsBtn, noteBtn, peek, rm);
+
+  const picker = document.createElement("div");
+  picker.className = "picker-wrap";
+  picker.hidden = true;
+  listsBtn.onclick = () => {
+    picker.hidden = !picker.hidden;
+    listsBtn.setAttribute("aria-expanded", !picker.hidden);
+    if (!picker.hidden) picker.replaceChildren(listPicker(c));
+    openPickers.add(c.full_name);
+    if (picker.hidden) openPickers.delete(c.full_name);
+  };
+  if (openPickers.has(c.full_name)) { picker.hidden = false; listsBtn.setAttribute("aria-expanded", "true"); picker.append(listPicker(c)); }
+
+  noteBtn.onclick = () => {
+    const ta = Object.assign(document.createElement("textarea"), { value: c.note || "", rows: 3, placeholder: "Why did you save this? What do you want to try?", maxLength: 1000 });
+    ta.setAttribute("aria-label", `Note for ${c.full_name}`);
+    const done = Object.assign(document.createElement("button"), { type: "button", className: "primary small", textContent: "Save note" });
+    const commit = () => { c.note = ta.value.trim(); persist(); renderSaved(); };
+    done.onclick = commit;
+    ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) commit(); });
+    note.replaceChildren(ta, done);
+    noteBtn.hidden = true;
+    ta.focus();
+  };
+
+  li.append(head, desc);
+  if (chips.childElementCount) li.append(chips);
+  li.append(note, actions, picker);
+  return li;
+}
+
+const openPickers = new Set(); // keep a repo's list picker open while you toggle lists
 
 function renderSaved() {
-  const items = Object.values(state.saved).sort((a, b) => b.savedAt - a.savedAt);
-  $("#savedCount").textContent = items.length;
+  const all = Object.values(state.saved);
+  $("#savedCount").textContent = all.length;
+  if (state.savedView !== "all" && state.savedView !== "unsorted" && !listById(state.savedView)) state.savedView = "all";
+  renderListTabs();
+  renderListBar();
+
+  const items = savedItems();
   const list = $("#savedList");
   list.replaceChildren();
+  const view = state.savedView === "all" ? "" : state.savedView === "unsorted" ? " unsorted" : ` in ${listById(state.savedView).name}`;
+  $("#savedSummary").textContent = all.length ? `${items.length} repo${items.length === 1 ? "" : "s"}${view}${state.savedQuery ? ` matching "${state.savedQuery}"` : ""}` : "";
+
   if (!items.length) {
     const li = document.createElement("li");
     li.className = "empty";
-    li.textContent = "Nothing saved yet. Hit ☆ Save on anything that sparks joy.";
+    li.textContent = !all.length ? "Nothing saved yet. Hit ☆ Save on anything that sparks joy."
+      : state.savedQuery ? "No saved repos match that search."
+      : state.savedView === "unsorted" ? "Everything is filed into a list. Nice! 🎉"
+      : "This list is empty. Open 🗂 Lists on any saved repo to add it here.";
     list.append(li);
-    return;
+  } else {
+    for (const c of items) list.append(savedItemEl(c));
   }
-  for (const c of items) {
-    const li = document.createElement("li");
-    const a = document.createElement("a");
-    a.href = c.url;
-    a.target = "_blank";
-    a.rel = "noopener";
-    a.textContent = c.full_name;
-    a.addEventListener("click", engaged);
-    const p = document.createElement("p");
-    p.textContent = c.description || "";
-    const rm = document.createElement("button");
-    rm.className = "ghost small";
-    rm.textContent = "Remove";
-    rm.onclick = () => { delete state.saved[c.full_name]; persist(); renderSaved(); };
-    li.append(a, p, rm);
-    list.append(li);
-  }
+  // Keep the Save buttons on feed cards in step.
+  document.querySelectorAll(".card").forEach((n) => n._syncSave?.());
 }
 
 async function exportSaved() {
-  const md = Object.values(state.saved)
-    .map((c) => `- [${c.full_name}](${c.url})${c.description ? `: ${c.description}` : ""}`)
-    .join("\n");
+  const line = (c) => `- [${c.full_name}](${c.url})${c.description ? `: ${c.description}` : ""}${c.note ? `\n  - 📝 ${c.note.replace(/\n+/g, " ")}` : ""}`;
+  let md;
+  if (state.savedView === "all" && !state.savedQuery) {
+    // Grouped by list. A repo in several lists appears under each.
+    const items = savedItems();
+    const sections = state.lists
+      .map((l) => [l, items.filter((c) => itemLists(c).includes(l.id))])
+      .filter(([, xs]) => xs.length)
+      .map(([l, xs]) => `## ${l.emoji} ${l.name}\n\n${xs.map(line).join("\n")}`);
+    const unsorted = items.filter((c) => !itemLists(c).length);
+    if (unsorted.length) sections.push(`## 📥 Unsorted\n\n${unsorted.map(line).join("\n")}`);
+    md = sections.join("\n\n");
+  } else {
+    md = savedItems().map(line).join("\n");
+  }
   try {
     await navigator.clipboard.writeText(md || "(nothing saved yet)");
     $("#exportSaved").textContent = "Copied ✓";
@@ -694,8 +934,15 @@ function init() {
   $("#doomSaved").onclick = () => { doom.reset(); doomDlg.close(); $("#savedDrawer").hidden = false; };
   doomDlg.addEventListener("cancel", () => doom.reset()); // Esc: stay paused until "Keep roaming"
 
-  $("#savedBtn").onclick = () => { $("#savedDrawer").hidden = false; };
-  $("#closeSaved").onclick = () => { $("#savedDrawer").hidden = true; };
+  const drawer = $("#savedDrawer");
+  $("#savedBtn").onclick = () => { drawer.hidden = false; $("#closeSaved").focus(); };
+  $("#closeSaved").onclick = () => { drawer.hidden = true; openPickers.clear(); };
+  drawer.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !e.target.closest("form, textarea")) $("#closeSaved").click();
+  });
+  $("#savedSort").value = state.savedSort;
+  $("#savedSort").onchange = (e) => { state.savedSort = e.target.value; persist(); renderSaved(); };
+  $("#savedSearch").oninput = (e) => { state.savedQuery = e.target.value; renderSaved(); };
   $("#exportSaved").onclick = exportSaved;
   $("#clearSeen").onclick = () => {
     state.seen.clear();

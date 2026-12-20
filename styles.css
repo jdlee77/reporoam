@@ -13,6 +13,7 @@
 * { box-sizing: border-box; }
 
 html { -webkit-text-size-adjust: 100%; overflow-x: clip; }
+[hidden] { display: none !important; }
 
 body {
   margin: 0;
@@ -189,10 +190,51 @@ main { padding: 8px clamp(16px, 4vw, 48px) 64px; max-width: 1280px; margin: 0 au
 .drawer-head h2 { color: var(--text); font-size: 1.1rem; margin: 0; }
 .drawer-tools { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
 .saved-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
-.saved-list li { background: var(--panel-2); border-radius: 10px; padding: 12px; }
-.saved-list li.empty { color: var(--muted); }
+.saved-list li { background: var(--panel-2); border-radius: 10px; padding: 12px; min-width: 0; }
+.saved-list li.empty { color: var(--muted); background: transparent; border: 1px dashed var(--line); text-align: center; padding: 20px 12px; }
 .saved-list a { font-weight: 600; overflow-wrap: anywhere; }
 .saved-list p { margin: 4px 0 8px; color: var(--muted); font-size: 0.9rem; }
+
+.drawer { width: min(520px, 100vw); display: flex; flex-direction: column; gap: 12px; }
+.drawer .drawer-tools { margin: 4px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.saved-search { width: 100%; }
+.list-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.list-tab { padding: 5px 12px; font-size: 0.88rem; }
+.list-tab .count { margin-left: 6px; color: var(--muted); font-size: 0.8em; }
+.list-tab[aria-selected="true"] { border-color: var(--accent); background: #8ab4ff1f; }
+.list-tab[aria-selected="true"] .count { color: var(--accent); }
+.list-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: #8ab4ff12; }
+.list-bar strong { margin-right: auto; }
+.list-bar .new-list-form { margin-right: auto; }
+.saved-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.saved-toolbar .hint { margin: 0; }
+.saved-toolbar label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 0.9rem; }
+
+.saved-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.saved-head .avatar { border-radius: 7px; flex: none; }
+.saved-head a { flex: 1; min-width: 0; }
+.saved-head .hint { margin: 0; flex: none; }
+.item-lists { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.note-text { color: var(--text) !important; background: #fbbf2414; border-left: 3px solid #fbbf24; padding: 6px 10px; border-radius: 6px; white-space: pre-wrap; }
+.note textarea {
+  width: 100%; font: inherit; color: inherit; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; resize: vertical; margin-bottom: 6px;
+}
+.note .primary { padding: 6px 14px; margin-bottom: 8px; }
+.saved-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.saved-actions .danger { margin-left: auto; }
+.picker-wrap { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+
+.list-picker { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.list-chip { padding: 4px 12px; font-size: 0.85rem; }
+.list-chip[aria-pressed="true"] { border-color: #fbbf24; background: #fbbf2422; color: #fde68a; }
+.list-chip[aria-pressed="true"]::before { content: "✓ "; }
+.list-chip.add { border-style: dashed; color: var(--muted); }
+.small-chip { padding: 2px 10px; font-size: 0.78rem; background: #fbbf2414; border-color: #fbbf2455; }
+.new-list-form input { padding: 4px 12px; border-radius: 999px; font-size: 0.85rem; width: 170px; max-width: 100%; }
+
+.quick-lists { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--line); animation: deal 0.25s both; }
+.quick-label { color: var(--muted); font-size: 0.8rem; }
 
 dialog {
   background: var(--panel); color: var(--text);
@@ -314,7 +356,13 @@ dialog.doom p { margin: 8px 0; }
   .editor-actions #doneEditBtn { width: 100%; margin-left: 0; order: -1; }
   .topic-add input { width: 120px; font-size: 16px; }
 
-  .drawer { width: 100vw; padding: max(16px, env(safe-area-inset-top)) 16px 16px; }
+  .drawer { width: 100vw; padding: max(16px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom)); }
+  .list-tab, .list-chip { min-height: 36px; }
+  .small-chip { min-height: 0; }
+  .new-list-form input { font-size: 16px; }
+  .saved-actions { flex-wrap: nowrap; }
+  .saved-actions button { flex: 1 1 0; min-width: 0; padding-inline: 6px; white-space: nowrap; }
+  .saved-actions .danger { flex: 0 0 44px; margin-left: 0; }
 
   dialog { padding: 18px; }
   dialog.readme {
