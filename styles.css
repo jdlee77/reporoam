@@ -163,7 +163,10 @@ main { padding: 8px clamp(16px, 4vw, 48px) 64px; max-width: 1280px; margin: 0 au
 .card-actions .skip { margin-left: auto; }
 .save.on { border-color: #fbbf24; color: #fbbf24; }
 
-.more-wrap { display: flex; justify-content: center; margin-top: 24px; }
+.sentinel {
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding: 32px 16px 8px; color: var(--muted); text-align: center;
+}
 
 .drawer {
   position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw);
@@ -194,6 +197,46 @@ dialog.readme[open] { display: flex; }
 .readme-head h2 { margin: 0; }
 .readme-body { flex: 1; min-height: 0; margin-top: 12px; }
 .readme-body iframe { width: 100%; height: 100%; border: 0; border-radius: 8px; background: var(--panel); }
+
+/* World editor */
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.panel-head h2 { margin: 0; }
+#editWorldsBtn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.hint { color: var(--muted); font-size: 0.9rem; margin: 0 0 12px; }
+.hint.warn { color: #fbbf24; margin: 8px 0 0; }
+.chip.empty { opacity: 0.55; border-style: dashed; }
+.world-editor { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+.world-row {
+  --c: #888;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--c);
+  border-radius: 12px;
+  padding: 12px;
+}
+.world-row-head { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.emoji-in { width: 48px; text-align: center; padding: 6px; font-size: 1.1rem; }
+.name-in { flex: 1; min-width: 0; font-weight: 600; padding: 6px 10px; }
+.color-in { width: 36px; height: 34px; padding: 2px; border-radius: 8px; cursor: pointer; }
+.danger:hover { border-color: #ff8a8a; color: #ff8a8a; }
+.topics.edit { align-items: center; }
+.topics.edit .topic { display: inline-flex; align-items: center; gap: 4px; color: var(--text); padding-right: 4px; }
+.topic-x {
+  border: 0; background: transparent; padding: 0 4px; font-size: 0.7rem;
+  color: var(--muted); border-radius: 999px; line-height: 1.4;
+}
+.topic-x:hover { color: #ff8a8a; background: #ff8a8a22; }
+.topic-add input { width: 110px; padding: 2px 10px; font-size: 0.8rem; border-radius: 999px; }
+.editor-actions { margin-top: 14px; }
+.editor-actions #doneEditBtn { margin-left: auto; padding: 8px 18px; }
+.setting { display: block; color: var(--muted); margin-bottom: 16px; }
+.setting input { width: 72px; margin: 0 6px; display: inline-block; }
+
+/* Doom-scroll warning */
+dialog.doom { text-align: center; max-width: 460px; }
+.doom-emoji { font-size: 3rem; }
+dialog.doom p { margin: 8px 0; }
+.doom-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
 
 @media (max-width: 600px) {
   .top { flex-direction: column; align-items: flex-start; }

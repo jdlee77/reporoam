@@ -1,7 +1,7 @@
 // Interest "worlds". Each one maps to a handful of GitHub topics.
 // Every fetch picks one topic at random, so the same world feels different each visit.
-// Add your own: give it an id, a label, an emoji, a color and some topics.
-export const INTERESTS = [
+// These are only the starting set: people can add, edit and delete worlds in the app.
+export const DEFAULT_WORLDS = [
   { id: "genart", label: "Generative Art", emoji: "🎨", color: "#ff6b9d",
     topics: ["generative-art", "creative-coding", "p5js", "shaders", "glsl", "procedural-generation"] },
   { id: "music", label: "Music & Audio", emoji: "🎧", color: "#a78bfa",

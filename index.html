@@ -13,7 +13,7 @@
       <span class="logo">🧭</span>
       <div>
         <h1>RepoRoam</h1>
-        <p class="tagline">Wander GitHub by what you're into. No doom scrolling: a handful at a time.</p>
+        <p class="tagline">Wander GitHub by what you're into. Scroll freely; we'll nudge you if you stop reading.</p>
       </div>
     </div>
     <nav class="top-actions">
@@ -24,12 +24,26 @@
 
   <main>
     <section class="panel">
-      <h2>1. Pick your worlds</h2>
-      <div id="interests" class="chips" role="group" aria-label="Interests"></div>
-      <form id="customForm" class="custom">
-        <input id="customTopic" placeholder="Or add any GitHub topic, e.g. knitting, rust-gamedev" autocomplete="off" />
-        <button type="submit" class="ghost">+ Add</button>
-      </form>
+      <div class="panel-head">
+        <h2>1. Pick your worlds</h2>
+        <button id="editWorldsBtn" class="ghost small" aria-pressed="false">✏️ Edit worlds</button>
+      </div>
+      <div id="pickView">
+        <div id="interests" class="chips" role="group" aria-label="Interests"></div>
+        <form id="customForm" class="custom">
+          <input id="customTopic" placeholder="Or add any GitHub topic, e.g. knitting, rust-gamedev" autocomplete="off" />
+          <button type="submit" class="ghost">+ Add</button>
+        </form>
+      </div>
+      <div id="editView" hidden>
+        <p class="hint">Rename worlds, change their topics, or delete the ones you're not into. Changes save automatically.</p>
+        <div id="worldEditor" class="world-editor"></div>
+        <div class="row editor-actions">
+          <button id="newWorldBtn" class="ghost">+ New world</button>
+          <button id="restoreWorldsBtn" class="ghost small">Restore default worlds</button>
+          <button id="doneEditBtn" class="primary small">Done</button>
+        </div>
+      </div>
     </section>
 
     <section class="panel">
@@ -50,13 +64,16 @@
     </section>
 
     <div class="explore-bar">
-      <button id="exploreBtn" class="primary">✨ Show me 9 repos</button>
+      <button id="exploreBtn" class="primary">✨ Start roaming</button>
       <button id="surpriseBtn" class="ghost">🎲 Surprise me</button>
       <span id="status" class="status" role="status" aria-live="polite"></span>
     </div>
 
     <section id="feed" class="feed" aria-live="polite"></section>
-    <div class="more-wrap"><button id="moreBtn" class="ghost" hidden>Deal another hand →</button></div>
+    <div id="sentinel" class="sentinel" hidden>
+      <span id="sentinelText"></span>
+      <button id="retryBtn" class="ghost" hidden>Keep roaming →</button>
+    </div>
   </main>
 
   <aside id="savedDrawer" class="drawer" hidden>
@@ -78,6 +95,9 @@
         <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token</a>
         with no extra permissions (public read-only is enough). It stays in this browser's local storage and is sent only to api.github.com.</p>
       <input id="token" type="password" placeholder="github_pat_…" autocomplete="off" />
+      <label class="setting">Warn me after
+        <input id="doomMinutes" type="number" min="1" max="120" step="1" /> minutes of scrolling without opening a repo
+      </label>
       <div class="row end">
         <button value="clear" class="ghost">Remove token</button>
         <button value="save" class="primary">Save</button>
@@ -91,6 +111,18 @@
       <form method="dialog"><button class="ghost" aria-label="Close">✕</button></form>
     </div>
     <div id="readmeBody" class="readme-body"></div>
+  </dialog>
+
+  <dialog id="doomDialog" class="doom">
+    <div class="doom-emoji">🫠</div>
+    <h2>Still with us?</h2>
+    <p id="doomText"></p>
+    <p class="hint">RepoRoam is here to help you find things, not to keep you scrolling. Pick one that caught your eye, or step away for a bit.</p>
+    <div class="doom-actions">
+      <button id="doomSaved" class="ghost">⭐ Look at my saved repos</button>
+      <button id="doomBreak" class="ghost">🌿 Take a break</button>
+      <button id="doomContinue" class="primary">Keep roaming</button>
+    </div>
   </dialog>
 
   <template id="cardTpl">

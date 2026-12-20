@@ -1,20 +1,25 @@
 # 🧭 RepoRoam
 
-Explore GitHub by what you're into, a handful of repos at a time, without the doom scrolling.
+Explore GitHub by what you're into. Scroll as long as you like, and RepoRoam will nudge you if you stop actually reading.
 
 ## How it works
 
-1. **Pick your worlds.** These are interests like Generative Art, Retro Computing or Terminal Tools. Each world covers several GitHub topics, and every hand draws on a random one, so the same world shows you something different each time. You can also add any GitHub topic as a world of your own, or click a `#topic` on a card to add it.
-2. **Choose a vibe.**
+1. **Pick your worlds.** These are interests like Generative Art, Retro Computing or Terminal Tools. Each world covers several GitHub topics, and every batch draws on a random one, so the same world shows you something different each time. Type any GitHub topic to add it as a world, or click a `#topic` on a card.
+2. **Make the worlds yours.** Click **✏️ Edit worlds** to rename a world, change its emoji or color, add or remove its topics, delete worlds you're not into, or make new ones. Changes save in your browser. **Restore default worlds** brings back any built-in ones you deleted.
+3. **Choose a vibe.**
    - 💎 **Hidden gems**: 30–800 stars, updated in the last 4 months
    - 🌱 **Fresh this month**: created in the last 30 days and already getting stars
    - 🏛️ **Classics**: 3k+ stars
    - 🎲 **Wildcard**: a random star range and a random page
-3. **Deal a hand.** You get 9 cards, mixed evenly across your worlds. On each card you can ☆ Save it, 📖 Peek at the README without leaving the page, or ✕ toss it.
+4. **Start roaming.** Repos load as you scroll, mixed evenly across your worlds. On each card you can ☆ Save it, 📖 Peek at the README without leaving the page, or ✕ toss it.
 
-Repos you've already been shown are hidden by default, so every hand is new. Saved repos go in the ⭐ drawer, where you can copy them all as a Markdown list.
+### The doom-scroll guard
 
-Keyboard shortcuts: `n` deals the next hand, `s` is Surprise me.
+Scrolling is endless, but mindless scrolling isn't the point. If you scroll for **10 minutes** without opening, saving or peeking at a single repo, RepoRoam pauses and checks in. From there you can look at your saved repos, take a break, or keep going. Only time spent actively scrolling counts: a background tab or time spent reading a README doesn't. You can change the 10 minutes in ⚙️ Settings.
+
+Repos you've already been shown are hidden by default, so everything is new. Saved repos go in the ⭐ drawer, where you can copy them all as a Markdown list.
+
+Keyboard shortcut: `s` is Surprise me.
 
 ## Run it
 
@@ -29,8 +34,8 @@ To host it for free, turn on **GitHub Pages** for this repo (Settings → Pages 
 
 ## Rate limits
 
-The app calls the GitHub API straight from your browser. Without a token, GitHub allows about 10 searches a minute, and each hand uses up to 4 (one for each world). Results are cached for 10 minutes. If you hit the limit, add a fine-grained personal access token under ⚙️ Settings; it needs no permissions beyond public read access. The token stays in your browser's local storage and is sent only to `api.github.com`.
+The app calls the GitHub API straight from your browser. Without a token, GitHub allows about 10 searches a minute, and each load uses up to 4 of them (one for each world) while bringing back enough repos for several screens. Results are cached for 10 minutes. If you hit the limit, add a fine-grained personal access token under ⚙️ Settings; it needs no permissions beyond public read access. The token stays in your browser's local storage and is sent only to `api.github.com`.
 
 ## Make it yours
 
-The worlds and vibes live in [`interests.js`](interests.js). Add a world with an emoji, a color and a list of topics.
+The starting worlds and the vibes live in [`interests.js`](interests.js). Each person can also edit their own worlds in the app.
