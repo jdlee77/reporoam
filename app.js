@@ -836,12 +836,12 @@ async function exportSaved() {
 // ---------- Sharing lists ----------
 // A shared list lives entirely in the link's #fragment (never sent to any server), as a plain,
 // readable address that carries only what can't be looked up: the list name, the repo names,
-// and an optional name, message and notes. Descriptions, stars and so on are fetched from
+// and an optional sender name. Descriptions, stars and so on are fetched from
 // GitHub when the link is opened, which keeps the link short and normal-looking:
 //
-//   https://example.com/reporoam/#l=Synth+stuff&e=1f39b&by=Sam&r=VCVRack/Rack,vital-synth/vital
+//   https://example.com/reporoam/#l=Synth+stuff&e=1f39b&by=Sam&r=VCVRack/Rack,mtytel/vital
 //
-// Older links (#share=...) from the first version still open.
+// Older links (the first version's #share=..., and ones with a message or notes) still open.
 
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const clip = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
@@ -860,14 +860,12 @@ function hexToEmoji(h) {
   } catch { return ""; }
 }
 
-function buildShareUrl(list, { from, message, withNotes }) {
+function buildShareUrl(list, { from }) {
   const items = shareItemsFor(list);
   const parts = [`l=${enc(list.name)}`];
   if (list.emoji) parts.push(`e=${emojiToHex(list.emoji)}`);
   if (from) parts.push(`by=${enc(from)}`);
-  if (message) parts.push(`m=${enc(message)}`);
   parts.push(`r=${items.map((c) => c.full_name).join(",")}`);
-  if (withNotes && items.some((c) => c.note)) parts.push(`n=${items.map((c) => enc(c.note || "")).join("~")}`);
   const url = new URL(location.href);
   return `${url.origin}${url.pathname}#${parts.join("&")}`;
 }
@@ -923,11 +921,7 @@ function shareItemsFor(list) {
 let shareTarget = null;
 
 function currentShareUrl() {
-  return buildShareUrl(shareTarget, {
-    from: $("#shareFrom").value.trim(),
-    message: $("#shareMessage").value.trim(),
-    withNotes: $("#shareNotes").checked,
-  });
+  return buildShareUrl(shareTarget, { from: $("#shareFrom").value.trim() });
 }
 
 function refreshSharePreview() {
@@ -936,7 +930,7 @@ function refreshSharePreview() {
   const n = url.length;
   const warn = $("#shareWarn");
   warn.hidden = n < LONG_LINK;
-  warn.textContent = "That's a long link. Some apps (like SMS) may cut it off. Try shortening the message or leaving the notes out.";
+  warn.textContent = "That's a long link. Some apps (like SMS) may cut it off. Try sharing a smaller list.";
   $("#shareLen").textContent = `${n} characters`;
 }
 
@@ -948,9 +942,6 @@ function openShare(list) {
     ? `${items.length} repo${items.length === 1 ? "" : "s"}. Your friend can save any of them, or the whole list, into their own RepoRoam.`
     : "This list is empty. Add some repos first.";
   $("#shareFrom").value = store.get("rr.shareFrom", "");
-  $("#shareMessage").value = "";
-  $("#shareNotes").checked = false;
-  $("#shareNotes").closest("label").hidden = !items.some((c) => c.note);
   $("#shareNative").hidden = !navigator.share;
   $("#shareNative").disabled = $("#shareCopy").disabled = !items.length;
   refreshSharePreview();
@@ -1293,7 +1284,7 @@ function init() {
   });
 
   $("#shareCopy").onclick = shareCopy;
-  for (const id of ["#shareFrom", "#shareMessage", "#shareNotes"]) $(id).addEventListener("input", refreshSharePreview);
+  $("#shareFrom").addEventListener("input", refreshSharePreview);
   $("#shareLink").addEventListener("focus", (e) => e.target.select());
   $("#shareNative").onclick = shareNative;
   $("#sharedClose").onclick = closeIncoming;
