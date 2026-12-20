@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>RepoRoam: explore GitHub by what you love</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧭</text></svg>" />
+  <meta name="theme-color" content="#0d0f1a" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -70,22 +71,37 @@
     </div>
 
     <section id="feed" class="feed" aria-live="polite"></section>
+    <button id="toTopBtn" class="to-top" aria-label="Back to top" hidden>↑</button>
     <div id="sentinel" class="sentinel" hidden>
       <span id="sentinelText"></span>
       <button id="retryBtn" class="ghost" hidden>Keep roaming →</button>
     </div>
   </main>
 
-  <aside id="savedDrawer" class="drawer" hidden>
+  <aside id="savedDrawer" class="drawer" hidden aria-label="Saved repos">
     <div class="drawer-head">
       <h2>⭐ Saved repos</h2>
       <button id="closeSaved" class="ghost" aria-label="Close">✕</button>
     </div>
+    <input id="savedSearch" class="saved-search" type="search" placeholder="Search saved repos and notes…" autocomplete="off" />
+    <div id="listTabs" class="list-tabs" role="tablist" aria-label="Lists"></div>
+    <div id="listBar" class="list-bar" hidden></div>
+    <div class="saved-toolbar">
+      <span id="savedSummary" class="hint"></span>
+      <label>Sort
+        <select id="savedSort">
+          <option value="saved">Recently saved</option>
+          <option value="stars">Most stars</option>
+          <option value="name">Name A–Z</option>
+          <option value="updated">Recently updated</option>
+        </select>
+      </label>
+    </div>
+    <ul id="savedList" class="saved-list"></ul>
     <div class="drawer-tools">
       <button id="exportSaved" class="ghost small">Copy as Markdown</button>
       <button id="clearSeen" class="ghost small">Reset "seen" history</button>
     </div>
-    <ul id="savedList" class="saved-list"></ul>
   </aside>
 
   <dialog id="settings">
@@ -111,6 +127,43 @@
       <form method="dialog"><button class="ghost" aria-label="Close">✕</button></form>
     </div>
     <div id="readmeBody" class="readme-body"></div>
+  </dialog>
+
+  <dialog id="shareDialog" class="share">
+    <form method="dialog" id="shareForm">
+      <div class="readme-head">
+        <h2 id="shareTitle">Share list</h2>
+        <button value="cancel" class="ghost" aria-label="Close">✕</button>
+      </div>
+      <p id="shareSummary" class="hint"></p>
+      <label class="field">Your name <small>(optional, so your friend knows who sent it)</small>
+        <input id="shareFrom" maxlength="40" autocomplete="nickname" placeholder="e.g. Sam" />
+      </label>
+      <label class="field">Message <small>(optional)</small>
+        <textarea id="shareMessage" rows="2" maxlength="280" placeholder="Thought you'd like these!"></textarea>
+      </label>
+      <label class="check"><input type="checkbox" id="shareNotes" checked /> Include my notes</label>
+      <p id="shareWarn" class="hint warn" hidden></p>
+      <div class="share-actions">
+        <button type="button" id="shareNative" class="primary" hidden>📤 Share…</button>
+        <button type="button" id="shareCopy" class="ghost">🔗 Copy link</button>
+      </div>
+      <p class="hint small-print">The list travels inside the link itself. Nothing is uploaded anywhere.</p>
+    </form>
+  </dialog>
+
+  <dialog id="sharedDialog" class="shared" aria-labelledby="sharedTitle">
+    <div class="readme-head">
+      <h2 id="sharedTitle"></h2>
+      <button id="sharedClose" class="ghost" aria-label="Close">✕</button>
+    </div>
+    <p id="sharedBy" class="hint"></p>
+    <blockquote id="sharedMessage" hidden></blockquote>
+    <ul id="sharedList" class="shared-list"></ul>
+    <div class="shared-actions">
+      <button id="sharedSaveAll" class="primary">⭐ Save all to my lists</button>
+      <button id="sharedBrowse" class="ghost">Explore RepoRoam</button>
+    </div>
   </dialog>
 
   <dialog id="doomDialog" class="doom">
@@ -143,6 +196,7 @@
         <button class="peek ghost small">📖 Peek README</button>
         <button class="skip ghost small" title="Not for me">✕</button>
       </div>
+      <div class="quick-lists" hidden></div>
     </article>
   </template>
 

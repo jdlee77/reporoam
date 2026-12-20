@@ -33,7 +33,15 @@ const state = {
   vibe: store.get("rr.vibe", "gems"),
   language: store.get("rr.language", ""),
   hideSeen: store.get("rr.hideSeen", true),
-  saved: store.get("rr.saved", {}),            // full_name -> repo summary
+  saved: store.get("rr.saved", {}),            // full_name -> repo summary + {lists: [ids], note}
+  lists: store.get("rr.lists", null) ?? [       // folders for saved repos; a repo can be in several
+    { id: "l-try", name: "To try", emoji: "🧪" },
+    { id: "l-fav", name: "Favorites", emoji: "❤️" },
+    { id: "l-learn", name: "Learn from", emoji: "📚" },
+  ],
+  savedView: "all",                            // "all" | "unsorted" | list id
+  savedQuery: "",
+  savedSort: store.get("rr.savedSort", "saved"),
   seen: new Set(store.get("rr.seen", [])),
   token: store.get("rr.token", ""),
   doomMinutes: store.get("rr.doomMinutes", 10),
@@ -53,6 +61,8 @@ function persist() {
   store.set("rr.language", state.language);
   store.set("rr.hideSeen", state.hideSeen);
   store.set("rr.saved", state.saved);
+  store.set("rr.lists", state.lists);
+  store.set("rr.savedSort", state.savedSort);
   store.set("rr.seen", [...state.seen].slice(-3000));
   store.set("rr.doomMinutes", state.doomMinutes);
 }
@@ -264,7 +274,9 @@ function renderEditor({ focusId } = {}) {
     color.oninput = () => { w.color = color.value; row.style.setProperty("--c", w.color); };
     color.onchange = saveWorlds;
 
-    const del = Object.assign(document.createElement("button"), { type: "button", className: "ghost small danger", textContent: "🗑 Delete" });
+    const del = Object.assign(document.createElement("button"), { type: "button", className: "ghost small danger", textContent: "🗑" });
+    del.setAttribute("aria-label", `Delete ${w.label}`);
+    del.append(Object.assign(document.createElement("span"), { className: "del-label", textContent: " Delete" }));
     del.onclick = () => {
       if (!confirm(`Delete "${w.label}"? You can bring the built-in worlds back with "Restore default worlds".`)) return;
       state.worlds = state.worlds.filter((x) => x !== w);
@@ -415,17 +427,28 @@ function cardEl(c, { animateIndex = 0 } = {}) {
   }
 
   const save = node.querySelector(".save");
+  const quick = node.querySelector(".quick-lists");
   const syncSave = () => {
-    const on = !!state.saved[c.full_name];
-    save.textContent = on ? "★ Saved" : "☆ Save";
-    save.classList.toggle("on", on);
+    const item = state.saved[c.full_name];
+    save.textContent = item ? "★ Saved" : "☆ Save";
+    save.classList.toggle("on", !!item);
+    if (!item) { quick.hidden = true; return; }
+    if (!quick.hidden) {
+      const label = Object.assign(document.createElement("span"), { className: "quick-label", textContent: "Add to a list:" });
+      quick.replaceChildren(label, listPicker(item));
+    }
   };
+  node._syncSave = syncSave;
   syncSave();
   save.onclick = () => {
-    if (state.saved[c.full_name]) delete state.saved[c.full_name];
-    else { state.saved[c.full_name] = { ...c, savedAt: Date.now() }; engaged(); }
+    if (state.saved[c.full_name]) {
+      delete state.saved[c.full_name];
+    } else {
+      state.saved[c.full_name] = { ...c, savedAt: Date.now(), lists: [], note: "" };
+      quick.hidden = false; // offer to file it right away
+      engaged();
+    }
     persist();
-    syncSave();
     renderSaved();
   };
   node.querySelector(".peek").onclick = () => { engaged(); openReadme(c); };
@@ -543,43 +566,264 @@ const doom = {
 
 function engaged() { doom.reset(); }
 
-// ---------- Saved drawer ----------
+// ---------- Saved repos: lists, notes, search ----------
+
+const listById = (id) => state.lists.find((l) => l.id === id);
+const itemLists = (item) => (item.lists || []).filter(listById);
+
+function splitEmoji(raw) {
+  const m = raw.trim().match(/^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)\s*(.*)$/u);
+  return m ? { emoji: m[1], name: m[2].trim() } : { emoji: "📁", name: raw.trim() };
+}
+
+function createList(raw) {
+  const { emoji, name } = splitEmoji(raw);
+  if (!name) return null;
+  const existing = state.lists.find((l) => l.name.toLowerCase() === name.toLowerCase());
+  if (existing) return existing;
+  const list = { id: `l-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, name: name.slice(0, 40), emoji };
+  state.lists.push(list);
+  return list;
+}
+
+function toggleInList(item, listId) {
+  item.lists = itemLists(item);
+  item.lists = item.lists.includes(listId) ? item.lists.filter((x) => x !== listId) : [...item.lists, listId];
+  persist();
+  renderSaved();
+}
+
+// A row of toggle chips (one per list) plus an inline "+ New list" field.
+function listPicker(item) {
+  const wrap = document.createElement("div");
+  wrap.className = "list-picker";
+  for (const l of state.lists) {
+    const on = itemLists(item).includes(l.id);
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "list-chip", textContent: `${l.emoji} ${l.name}` });
+    b.setAttribute("aria-pressed", on);
+    b.onclick = () => toggleInList(item, l.id);
+    wrap.append(b);
+  }
+  wrap.append(newListControl((list) => toggleInList(item, list.id)));
+  return wrap;
+}
+
+function newListControl(onCreate, label = "+ New list") {
+  const btn = Object.assign(document.createElement("button"), { type: "button", className: "list-chip add", textContent: label });
+  btn.onclick = () => {
+    const form = document.createElement("form");
+    form.className = "new-list-form";
+    const input = Object.assign(document.createElement("input"), { placeholder: "e.g. 🎸 Music gear", maxLength: 44, autocomplete: "off" });
+    input.setAttribute("aria-label", "New list name");
+    form.append(input);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const list = createList(input.value);
+      if (list) onCreate(list);
+      else form.replaceWith(btn);
+    };
+    input.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); form.replaceWith(btn); } });
+    btn.replaceWith(form);
+    input.focus();
+  };
+  return btn;
+}
+
+function savedItems() {
+  const q = state.savedQuery.trim().toLowerCase();
+  let items = Object.values(state.saved);
+  if (state.savedView === "unsorted") items = items.filter((c) => !itemLists(c).length);
+  else if (state.savedView !== "all") items = items.filter((c) => itemLists(c).includes(state.savedView));
+  if (q) {
+    items = items.filter((c) =>
+      [c.full_name, c.description, c.note, c.language, ...(c.topics || []), ...itemLists(c).map((id) => listById(id).name)]
+        .filter(Boolean).join(" ").toLowerCase().includes(q));
+  }
+  const by = {
+    saved: (a, b) => b.savedAt - a.savedAt,
+    stars: (a, b) => b.stars - a.stars,
+    name: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+    updated: (a, b) => (Date.parse(b.pushed_at) || 0) - (Date.parse(a.pushed_at) || 0),
+  }[state.savedSort] || ((a, b) => b.savedAt - a.savedAt);
+  return items.sort(by);
+}
+
+function renderListTabs() {
+  const all = Object.values(state.saved);
+  const tabs = $("#listTabs");
+  tabs.replaceChildren();
+  const tab = (view, text, count) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "list-tab" });
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", state.savedView === view);
+    b.append(text, Object.assign(document.createElement("span"), { className: "count", textContent: count }));
+    b.onclick = () => { state.savedView = view; renderSaved(); };
+    tabs.append(b);
+  };
+  tab("all", "All ", all.length);
+  tab("unsorted", "📥 Unsorted ", all.filter((c) => !itemLists(c).length).length);
+  for (const l of state.lists) tab(l.id, `${l.emoji} ${l.name} `, all.filter((c) => itemLists(c).includes(l.id)).length);
+  tabs.append(newListControl((list) => { state.savedView = list.id; persist(); renderSaved(); }));
+}
+
+function renderListBar() {
+  const bar = $("#listBar");
+  const list = listById(state.savedView);
+  bar.hidden = !list;
+  bar.replaceChildren();
+  if (!list) return;
+  const title = Object.assign(document.createElement("strong"), { textContent: `${list.emoji} ${list.name}` });
+  const rename = Object.assign(document.createElement("button"), { type: "button", className: "ghost small", textContent: "✏️ Rename" });
+  rename.onclick = () => {
+    const form = document.createElement("form");
+    form.className = "new-list-form";
+    const input = Object.assign(document.createElement("input"), { value: `${list.emoji} ${list.name}`, maxLength: 44 });
+    input.setAttribute("aria-label", "List name");
+    form.append(input);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const { emoji, name } = splitEmoji(input.value);
+      if (name) { list.name = name.slice(0, 40); list.emoji = emoji; persist(); }
+      renderSaved();
+    };
+    title.replaceWith(form);
+    rename.hidden = true;
+    input.focus();
+    input.select();
+  };
+  const del = Object.assign(document.createElement("button"), { type: "button", className: "ghost small danger", textContent: "🗑 Delete list" });
+  del.onclick = () => {
+    if (!confirm(`Delete the list "${list.name}"? The repos in it stay saved.`)) return;
+    state.lists = state.lists.filter((l) => l !== list);
+    for (const c of Object.values(state.saved)) c.lists = itemLists(c);
+    state.savedView = "all";
+    persist();
+    renderSaved();
+  };
+  const share = Object.assign(document.createElement("button"), { type: "button", className: "ghost small share-btn", textContent: "📤 Share" });
+  share.onclick = () => openShare(list);
+  bar.append(title, share, rename, del);
+}
+
+function savedItemEl(c) {
+  const li = document.createElement("li");
+  li.className = "saved-item";
+
+  const head = document.createElement("div");
+  head.className = "saved-head";
+  const img = Object.assign(document.createElement("img"), { className: "avatar", alt: "", loading: "lazy", width: 28, height: 28 });
+  img.src = `${c.avatar}${c.avatar.includes("?") ? "&" : "?"}s=56`;
+  const a = Object.assign(document.createElement("a"), { href: c.url, target: "_blank", rel: "noopener", textContent: c.full_name });
+  a.addEventListener("click", engaged);
+  const stars = Object.assign(document.createElement("span"), { className: "hint", textContent: `★ ${fmt.format(c.stars)}` });
+  head.append(img, a, stars);
+
+  const desc = Object.assign(document.createElement("p"), { textContent: c.description || "" });
+
+  const chips = document.createElement("div");
+  chips.className = "item-lists";
+  for (const id of itemLists(c)) {
+    const l = listById(id);
+    const chip = Object.assign(document.createElement("button"), { type: "button", className: "list-chip small-chip", textContent: `${l.emoji} ${l.name}`, title: `Show ${l.name}` });
+    chip.onclick = () => { state.savedView = id; renderSaved(); };
+    chips.append(chip);
+  }
+
+  const note = document.createElement("div");
+  note.className = "note";
+  const noteText = Object.assign(document.createElement("p"), { className: "note-text", textContent: c.note ? `📝 ${c.note}` : "" });
+  noteText.hidden = !c.note;
+  note.append(noteText);
+
+  const actions = document.createElement("div");
+  actions.className = "saved-actions";
+  const listsBtn = Object.assign(document.createElement("button"), { type: "button", className: "ghost small", textContent: "🗂 Lists" });
+  listsBtn.setAttribute("aria-expanded", "false");
+  const noteBtn = Object.assign(document.createElement("button"), { type: "button", className: "ghost small", textContent: "📝 Note", title: c.note ? "Edit note" : "Add a note" });
+  const peek = Object.assign(document.createElement("button"), { type: "button", className: "ghost small", textContent: "📖 Read", title: "Peek at the README" });
+  peek.onclick = () => { engaged(); openReadme(c); };
+  const rm = Object.assign(document.createElement("button"), { type: "button", className: "ghost small danger", textContent: "🗑" });
+  rm.setAttribute("aria-label", `Remove ${c.full_name} from saved`);
+  rm.append(Object.assign(document.createElement("span"), { className: "del-label", textContent: " Remove" }));
+  rm.onclick = () => { delete state.saved[c.full_name]; persist(); renderSaved(); };
+  actions.append(listsBtn, noteBtn, peek, rm);
+
+  const picker = document.createElement("div");
+  picker.className = "picker-wrap";
+  picker.hidden = true;
+  listsBtn.onclick = () => {
+    picker.hidden = !picker.hidden;
+    listsBtn.setAttribute("aria-expanded", !picker.hidden);
+    if (!picker.hidden) picker.replaceChildren(listPicker(c));
+    openPickers.add(c.full_name);
+    if (picker.hidden) openPickers.delete(c.full_name);
+  };
+  if (openPickers.has(c.full_name)) { picker.hidden = false; listsBtn.setAttribute("aria-expanded", "true"); picker.append(listPicker(c)); }
+
+  noteBtn.onclick = () => {
+    const ta = Object.assign(document.createElement("textarea"), { value: c.note || "", rows: 3, placeholder: "Why did you save this? What do you want to try?", maxLength: 1000 });
+    ta.setAttribute("aria-label", `Note for ${c.full_name}`);
+    const done = Object.assign(document.createElement("button"), { type: "button", className: "primary small", textContent: "Save note" });
+    const commit = () => { c.note = ta.value.trim(); persist(); renderSaved(); };
+    done.onclick = commit;
+    ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) commit(); });
+    note.replaceChildren(ta, done);
+    noteBtn.hidden = true;
+    ta.focus();
+  };
+
+  li.append(head, desc);
+  if (chips.childElementCount) li.append(chips);
+  li.append(note, actions, picker);
+  return li;
+}
+
+const openPickers = new Set(); // keep a repo's list picker open while you toggle lists
 
 function renderSaved() {
-  const items = Object.values(state.saved).sort((a, b) => b.savedAt - a.savedAt);
-  $("#savedCount").textContent = items.length;
+  const all = Object.values(state.saved);
+  $("#savedCount").textContent = all.length;
+  if (state.savedView !== "all" && state.savedView !== "unsorted" && !listById(state.savedView)) state.savedView = "all";
+  renderListTabs();
+  renderListBar();
+
+  const items = savedItems();
   const list = $("#savedList");
   list.replaceChildren();
+  const view = state.savedView === "all" ? "" : state.savedView === "unsorted" ? " unsorted" : ` in ${listById(state.savedView).name}`;
+  $("#savedSummary").textContent = all.length ? `${items.length} repo${items.length === 1 ? "" : "s"}${view}${state.savedQuery ? ` matching "${state.savedQuery}"` : ""}` : "";
+
   if (!items.length) {
     const li = document.createElement("li");
     li.className = "empty";
-    li.textContent = "Nothing saved yet. Hit ☆ Save on anything that sparks joy.";
+    li.textContent = !all.length ? "Nothing saved yet. Hit ☆ Save on anything that sparks joy."
+      : state.savedQuery ? "No saved repos match that search."
+      : state.savedView === "unsorted" ? "Everything is filed into a list. Nice! 🎉"
+      : "This list is empty. Open 🗂 Lists on any saved repo to add it here.";
     list.append(li);
-    return;
+  } else {
+    for (const c of items) list.append(savedItemEl(c));
   }
-  for (const c of items) {
-    const li = document.createElement("li");
-    const a = document.createElement("a");
-    a.href = c.url;
-    a.target = "_blank";
-    a.rel = "noopener";
-    a.textContent = c.full_name;
-    a.addEventListener("click", engaged);
-    const p = document.createElement("p");
-    p.textContent = c.description || "";
-    const rm = document.createElement("button");
-    rm.className = "ghost small";
-    rm.textContent = "Remove";
-    rm.onclick = () => { delete state.saved[c.full_name]; persist(); renderSaved(); };
-    li.append(a, p, rm);
-    list.append(li);
-  }
+  // Keep the Save buttons on feed cards in step.
+  document.querySelectorAll(".card").forEach((n) => n._syncSave?.());
 }
 
 async function exportSaved() {
-  const md = Object.values(state.saved)
-    .map((c) => `- [${c.full_name}](${c.url})${c.description ? `: ${c.description}` : ""}`)
-    .join("\n");
+  const line = (c) => `- [${c.full_name}](${c.url})${c.description ? `: ${c.description}` : ""}${c.note ? `\n  - 📝 ${c.note.replace(/\n+/g, " ")}` : ""}`;
+  let md;
+  if (state.savedView === "all" && !state.savedQuery) {
+    // Grouped by list. A repo in several lists appears under each.
+    const items = savedItems();
+    const sections = state.lists
+      .map((l) => [l, items.filter((c) => itemLists(c).includes(l.id))])
+      .filter(([, xs]) => xs.length)
+      .map(([l, xs]) => `## ${l.emoji} ${l.name}\n\n${xs.map(line).join("\n")}`);
+    const unsorted = items.filter((c) => !itemLists(c).length);
+    if (unsorted.length) sections.push(`## 📥 Unsorted\n\n${unsorted.map(line).join("\n")}`);
+    md = sections.join("\n\n");
+  } else {
+    md = savedItems().map(line).join("\n");
+  }
   try {
     await navigator.clipboard.writeText(md || "(nothing saved yet)");
     $("#exportSaved").textContent = "Copied ✓";
@@ -587,6 +831,247 @@ async function exportSaved() {
     $("#exportSaved").textContent = "Copy failed";
   }
   setTimeout(() => ($("#exportSaved").textContent = "Copy as Markdown"), 1500);
+}
+
+// ---------- Sharing lists ----------
+// A shared list lives entirely in the link's #fragment (never sent to any server):
+// JSON -> deflate (when the browser supports it) -> base64url.
+
+const SHARE_PREFIX = "#share=";
+const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+const clip = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+
+function b64urlEncode(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function b64urlDecode(str) {
+  const bin = atob(str.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+}
+async function pipeBytes(bytes, stream) {
+  const out = new Blob([bytes]).stream().pipeThrough(stream);
+  return new Uint8Array(await new Response(out).arrayBuffer());
+}
+
+async function encodeShare(payload) {
+  const raw = new TextEncoder().encode(JSON.stringify(payload));
+  if (typeof CompressionStream === "function") {
+    return `1.${b64urlEncode(await pipeBytes(raw, new CompressionStream("deflate-raw")))}`;
+  }
+  return `0.${b64urlEncode(raw)}`;
+}
+
+async function decodeShare(code) {
+  const [ver, data] = code.split(".", 2);
+  let bytes = b64urlDecode(data || "");
+  if (ver === "1") bytes = await pipeBytes(bytes, new DecompressionStream("deflate-raw"));
+  else if (ver !== "0") throw new Error("Unknown link format");
+  return sanitizeShare(JSON.parse(new TextDecoder().decode(bytes)));
+}
+
+// Shared links come from other people: keep only well-formed fields, cap sizes.
+function sanitizeShare(p) {
+  if (!p || typeof p !== "object" || !Array.isArray(p.r)) throw new Error("Not a RepoRoam list");
+  const repos = p.r.slice(0, 300).map((r) => Array.isArray(r) ? r : []).filter((r) => REPO_RE.test(r[0])).map((r) => ({
+    full_name: r[0],
+    description: clip(r[1], 300),
+    stars: Number.isFinite(r[2]) ? Math.max(0, Math.floor(r[2])) : 0,
+    language: clip(r[3], 40),
+    note: clip(r[4], 1000),
+    topics: Array.isArray(r[5]) ? r[5].slice(0, 6).map((t) => clip(t, 50)).filter(Boolean) : [],
+  }));
+  return { name: clip(p.n, 40) || "Shared list", emoji: clip(p.e, 16) || "📁", from: clip(p.by, 40), message: clip(p.m, 280), repos };
+}
+
+function shareItemsFor(list) {
+  return Object.values(state.saved).filter((c) => itemLists(c).includes(list.id)).sort((a, b) => b.savedAt - a.savedAt);
+}
+
+async function buildShareUrl(list) {
+  const payload = {
+    v: 1, n: list.name, e: list.emoji,
+    by: $("#shareFrom").value.trim() || undefined,
+    m: $("#shareMessage").value.trim() || undefined,
+    r: shareItemsFor(list).map((c) => {
+      const row = [c.full_name, clip(c.description || "", 200), c.stars || 0, c.language || "", $("#shareNotes").checked ? c.note || "" : "", (c.topics || []).slice(0, 3)];
+      while (row.length > 1 && (row.at(-1) === "" || (Array.isArray(row.at(-1)) && !row.at(-1).length))) row.pop();
+      return row;
+    }),
+  };
+  const url = new URL(location.href);
+  url.hash = "";
+  return `${url.origin}${url.pathname}${SHARE_PREFIX}${await encodeShare(payload)}`;
+}
+
+let shareTarget = null;
+
+function openShare(list) {
+  shareTarget = list;
+  const items = shareItemsFor(list);
+  $("#shareTitle").textContent = `Share ${list.emoji} ${list.name}`;
+  $("#shareSummary").textContent = items.length
+    ? `${items.length} repo${items.length === 1 ? "" : "s"}. Your friend can save any of them, or the whole list, into their own RepoRoam.`
+    : "This list is empty. Add some repos first.";
+  $("#shareFrom").value = store.get("rr.shareFrom", "");
+  $("#shareMessage").value = "";
+  $("#shareNotes").checked = true;
+  $("#shareNotes").closest("label").hidden = !items.some((c) => c.note);
+  $("#shareNative").hidden = !navigator.share;
+  $("#shareNative").disabled = $("#shareCopy").disabled = !items.length;
+  $("#shareWarn").hidden = true;
+  $("#shareDialog").showModal();
+}
+
+async function prepareShare() {
+  store.set("rr.shareFrom", $("#shareFrom").value.trim());
+  const url = await buildShareUrl(shareTarget);
+  const warn = $("#shareWarn");
+  warn.hidden = url.length < 6000;
+  warn.textContent = "This is a long link. Most apps handle it fine, but a few (like SMS) may cut it off. Try turning off notes or sharing a smaller list.";
+  return url;
+}
+
+async function shareNative() {
+  const url = await prepareShare();
+  const who = $("#shareFrom").value.trim();
+  try {
+    await navigator.share({
+      title: `${shareTarget.emoji} ${shareTarget.name} · RepoRoam`,
+      text: `${who ? `${who} shared` : "Check out"} a list of GitHub repos: ${shareTarget.emoji} ${shareTarget.name}`,
+      url,
+    });
+    $("#shareDialog").close();
+  } catch (err) {
+    if (err.name !== "AbortError") flash($("#shareNative"), "Couldn't share. Try Copy link");
+  }
+}
+
+async function shareCopy() {
+  const url = await prepareShare();
+  try {
+    await navigator.clipboard.writeText(url);
+    flash($("#shareCopy"), "Link copied ✓");
+  } catch {
+    prompt("Copy this link:", url);
+  }
+}
+
+function flash(btn, text) {
+  const orig = btn.dataset.label || (btn.dataset.label = btn.textContent);
+  btn.textContent = text;
+  clearTimeout(btn._t);
+  btn._t = setTimeout(() => (btn.textContent = orig), 1800);
+}
+
+// ---------- Opening a shared list ----------
+
+let incoming = null;
+
+function sharedToSaved(r, from) {
+  const [owner, name] = r.full_name.split("/");
+  return {
+    full_name: r.full_name, name, owner,
+    avatar: `https://avatars.githubusercontent.com/${owner}`,
+    url: `https://github.com/${r.full_name}`,
+    description: r.description, stars: r.stars, language: r.language, topics: r.topics,
+    note: r.note ? `${from || "Friend"}: ${r.note}` : "",
+    lists: [], savedAt: Date.now(),
+  };
+}
+
+function saveShared(r, listId) {
+  const existing = state.saved[r.full_name];
+  const item = existing || sharedToSaved(r, incoming.from);
+  if (!existing) state.saved[r.full_name] = item;
+  if (listId && !itemLists(item).includes(listId)) item.lists = [...itemLists(item), listId];
+  return item;
+}
+
+function renderIncoming() {
+  const s = incoming;
+  $("#sharedTitle").textContent = `${s.emoji} ${s.name}`;
+  $("#sharedBy").textContent = `${s.from ? `${s.from} shared` : "Someone shared"} ${s.repos.length} repo${s.repos.length === 1 ? "" : "s"} with you`;
+  $("#sharedMessage").hidden = !s.message;
+  $("#sharedMessage").textContent = s.message ? `“${s.message}”` : "";
+  const ul = $("#sharedList");
+  ul.replaceChildren();
+  for (const r of s.repos) {
+    const li = document.createElement("li");
+    li.className = "saved-item";
+    const head = document.createElement("div");
+    head.className = "saved-head";
+    const img = Object.assign(document.createElement("img"), { className: "avatar", alt: "", loading: "lazy", width: 28, height: 28 });
+    img.src = `https://avatars.githubusercontent.com/${r.full_name.split("/")[0]}?s=56`;
+    const a = Object.assign(document.createElement("a"), { href: `https://github.com/${r.full_name}`, target: "_blank", rel: "noopener", textContent: r.full_name });
+    a.addEventListener("click", engaged);
+    const meta = Object.assign(document.createElement("span"), { className: "hint", textContent: [`★ ${fmt.format(r.stars)}`, r.language].filter(Boolean).join(" · ") });
+    head.append(img, a, meta);
+    li.append(head);
+    if (r.description) li.append(Object.assign(document.createElement("p"), { textContent: r.description }));
+    if (r.note) li.append(Object.assign(document.createElement("p"), { className: "note-text", textContent: `💬 ${s.from || "Note"}: ${r.note}` }));
+    const actions = document.createElement("div");
+    actions.className = "saved-actions";
+    const save = Object.assign(document.createElement("button"), { type: "button", className: "ghost small" });
+    const sync = () => {
+      const on = !!state.saved[r.full_name];
+      save.textContent = on ? "★ Saved" : "☆ Save";
+      save.classList.toggle("on", on);
+    };
+    sync();
+    save.onclick = () => {
+      if (state.saved[r.full_name]) delete state.saved[r.full_name];
+      else saveShared(r);
+      persist();
+      renderSaved();
+      sync();
+    };
+    const read = Object.assign(document.createElement("button"), { type: "button", className: "ghost small", textContent: "📖 Read" });
+    read.onclick = () => openReadme({ full_name: r.full_name });
+    actions.append(save, read);
+    li.append(actions);
+    ul.append(li);
+  }
+  const all = $("#sharedSaveAll");
+  all.disabled = !s.repos.length;
+  all.textContent = "⭐ Save all to my lists";
+}
+
+function saveAllIncoming() {
+  const s = incoming;
+  const list = createList(`${s.emoji} ${s.name}`);
+  for (const r of s.repos) saveShared(r, list.id);
+  persist();
+  renderSaved();
+  renderIncoming();
+  const btn = $("#sharedSaveAll");
+  btn.textContent = `✓ Saved to “${list.emoji} ${list.name}”. Open it`;
+  btn.onclick = () => {
+    closeIncoming();
+    state.savedView = list.id;
+    renderSaved();
+    $("#savedDrawer").hidden = false;
+  };
+}
+
+function closeIncoming() {
+  $("#sharedDialog").close();
+}
+
+async function checkIncomingShare() {
+  if (!location.hash.startsWith(SHARE_PREFIX)) return;
+  const code = location.hash.slice(SHARE_PREFIX.length);
+  history.replaceState(null, "", location.pathname + location.search); // tidy the address bar
+  try {
+    incoming = await decodeShare(code);
+  } catch {
+    setStatus("That shared link looks broken or incomplete. Ask your friend to send it again.", "error");
+    return;
+  }
+  renderIncoming();
+  $("#sharedSaveAll").onclick = saveAllIncoming;
+  $("#sharedDialog").showModal();
 }
 
 // ---------- README peek ----------
@@ -608,8 +1093,12 @@ async function openReadme(c) {
     frame.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
     frame.title = `${c.full_name} README`;
     frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
       <base href="https://raw.githubusercontent.com/${c.full_name}/HEAD/" target="_blank">
-      <style>body{font:15px/1.6 system-ui,sans-serif;color:#e7e9f3;background:#151827;margin:0;padding:4px 8px}
+      <style>html{overflow-x:hidden}
+      body{font:15px/1.6 system-ui,sans-serif;color:#e7e9f3;background:#151827;margin:0;padding:4px 8px;overflow-wrap:anywhere}
+      *{max-width:100%;box-sizing:border-box}
+      @media (max-width:600px){pre{white-space:pre-wrap;word-break:break-word}table{display:block;overflow-x:auto}}
       a{color:#8ab4ff}img{max-width:100%;height:auto}pre,code{background:#0d0f1a;border-radius:6px}
       pre{padding:12px;overflow:auto}code{padding:2px 4px}table{border-collapse:collapse}
       td,th{border:1px solid #2a2f45;padding:4px 8px}h1,h2{border-bottom:1px solid #2a2f45;padding-bottom:4px}</style>
@@ -663,7 +1152,18 @@ function init() {
     if (entries.some((e) => e.isIntersecting)) loadMore();
   }, { rootMargin: "600px 0px" }).observe($("#sentinel"));
 
-  window.addEventListener("scroll", () => { doom.lastScrollAt = Date.now(); }, { passive: true });
+  // Back-to-top shows only while scrolling back up, so it never sits over a card while you read down.
+  const toTop = $("#toTopBtn");
+  let lastY = window.scrollY;
+  window.addEventListener("scroll", () => {
+    doom.lastScrollAt = Date.now();
+    const y = window.scrollY;
+    if (Math.abs(y - lastY) > 8) {
+      toTop.hidden = y > lastY || y < window.innerHeight * 1.5;
+      lastY = y;
+    }
+  }, { passive: true });
+  toTop.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
   setInterval(() => doom.tick(), DOOM_TICK_MS);
 
   const doomDlg = $("#doomDialog");
@@ -677,8 +1177,15 @@ function init() {
   $("#doomSaved").onclick = () => { doom.reset(); doomDlg.close(); $("#savedDrawer").hidden = false; };
   doomDlg.addEventListener("cancel", () => doom.reset()); // Esc: stay paused until "Keep roaming"
 
-  $("#savedBtn").onclick = () => { $("#savedDrawer").hidden = false; };
-  $("#closeSaved").onclick = () => { $("#savedDrawer").hidden = true; };
+  const drawer = $("#savedDrawer");
+  $("#savedBtn").onclick = () => { drawer.hidden = false; $("#closeSaved").focus(); };
+  $("#closeSaved").onclick = () => { drawer.hidden = true; openPickers.clear(); };
+  drawer.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !e.target.closest("form, textarea")) $("#closeSaved").click();
+  });
+  $("#savedSort").value = state.savedSort;
+  $("#savedSort").onchange = (e) => { state.savedSort = e.target.value; persist(); renderSaved(); };
+  $("#savedSearch").oninput = (e) => { state.savedQuery = e.target.value; renderSaved(); };
   $("#exportSaved").onclick = exportSaved;
   $("#clearSeen").onclick = () => {
     state.seen.clear();
@@ -703,6 +1210,13 @@ function init() {
     store.set("rr.token", state.token);
     persist();
   });
+
+  $("#shareCopy").onclick = shareCopy;
+  $("#shareNative").onclick = shareNative;
+  $("#sharedClose").onclick = closeIncoming;
+  $("#sharedBrowse").onclick = closeIncoming;
+  window.addEventListener("hashchange", checkIncomingShare);
+  checkIncomingShare();
 
   document.addEventListener("keydown", (e) => {
     if (e.target.closest("input, select, textarea, dialog")) return;
