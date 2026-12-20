@@ -264,7 +264,9 @@ function renderEditor({ focusId } = {}) {
     color.oninput = () => { w.color = color.value; row.style.setProperty("--c", w.color); };
     color.onchange = saveWorlds;
 
-    const del = Object.assign(document.createElement("button"), { type: "button", className: "ghost small danger", textContent: "🗑 Delete" });
+    const del = Object.assign(document.createElement("button"), { type: "button", className: "ghost small danger", textContent: "🗑" });
+    del.setAttribute("aria-label", `Delete ${w.label}`);
+    del.append(Object.assign(document.createElement("span"), { className: "del-label", textContent: " Delete" }));
     del.onclick = () => {
       if (!confirm(`Delete "${w.label}"? You can bring the built-in worlds back with "Restore default worlds".`)) return;
       state.worlds = state.worlds.filter((x) => x !== w);
@@ -608,8 +610,12 @@ async function openReadme(c) {
     frame.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
     frame.title = `${c.full_name} README`;
     frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
       <base href="https://raw.githubusercontent.com/${c.full_name}/HEAD/" target="_blank">
-      <style>body{font:15px/1.6 system-ui,sans-serif;color:#e7e9f3;background:#151827;margin:0;padding:4px 8px}
+      <style>html{overflow-x:hidden}
+      body{font:15px/1.6 system-ui,sans-serif;color:#e7e9f3;background:#151827;margin:0;padding:4px 8px;overflow-wrap:anywhere}
+      *{max-width:100%;box-sizing:border-box}
+      @media (max-width:600px){pre{white-space:pre-wrap;word-break:break-word}table{display:block;overflow-x:auto}}
       a{color:#8ab4ff}img{max-width:100%;height:auto}pre,code{background:#0d0f1a;border-radius:6px}
       pre{padding:12px;overflow:auto}code{padding:2px 4px}table{border-collapse:collapse}
       td,th{border:1px solid #2a2f45;padding:4px 8px}h1,h2{border-bottom:1px solid #2a2f45;padding-bottom:4px}</style>
@@ -663,7 +669,18 @@ function init() {
     if (entries.some((e) => e.isIntersecting)) loadMore();
   }, { rootMargin: "600px 0px" }).observe($("#sentinel"));
 
-  window.addEventListener("scroll", () => { doom.lastScrollAt = Date.now(); }, { passive: true });
+  // Back-to-top shows only while scrolling back up, so it never sits over a card while you read down.
+  const toTop = $("#toTopBtn");
+  let lastY = window.scrollY;
+  window.addEventListener("scroll", () => {
+    doom.lastScrollAt = Date.now();
+    const y = window.scrollY;
+    if (Math.abs(y - lastY) > 8) {
+      toTop.hidden = y > lastY || y < window.innerHeight * 1.5;
+      lastY = y;
+    }
+  }, { passive: true });
+  toTop.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
   setInterval(() => doom.tick(), DOOM_TICK_MS);
 
   const doomDlg = $("#doomDialog");

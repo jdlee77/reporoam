@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>RepoRoam: explore GitHub by what you love</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧭</text></svg>" />
+  <meta name="theme-color" content="#0d0f1a" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -70,6 +71,7 @@
     </div>
 
     <section id="feed" class="feed" aria-live="polite"></section>
+    <button id="toTopBtn" class="to-top" aria-label="Back to top" hidden>↑</button>
     <div id="sentinel" class="sentinel" hidden>
       <span id="sentinelText"></span>
       <button id="retryBtn" class="ghost" hidden>Keep roaming →</button>
