@@ -129,6 +129,43 @@
     <div id="readmeBody" class="readme-body"></div>
   </dialog>
 
+  <dialog id="shareDialog" class="share">
+    <form method="dialog" id="shareForm">
+      <div class="readme-head">
+        <h2 id="shareTitle">Share list</h2>
+        <button value="cancel" class="ghost" aria-label="Close">✕</button>
+      </div>
+      <p id="shareSummary" class="hint"></p>
+      <label class="field">Your name <small>(optional, so your friend knows who sent it)</small>
+        <input id="shareFrom" maxlength="40" autocomplete="nickname" placeholder="e.g. Sam" />
+      </label>
+      <label class="field">Message <small>(optional)</small>
+        <textarea id="shareMessage" rows="2" maxlength="280" placeholder="Thought you'd like these!"></textarea>
+      </label>
+      <label class="check"><input type="checkbox" id="shareNotes" checked /> Include my notes</label>
+      <p id="shareWarn" class="hint warn" hidden></p>
+      <div class="share-actions">
+        <button type="button" id="shareNative" class="primary" hidden>📤 Share…</button>
+        <button type="button" id="shareCopy" class="ghost">🔗 Copy link</button>
+      </div>
+      <p class="hint small-print">The list travels inside the link itself. Nothing is uploaded anywhere.</p>
+    </form>
+  </dialog>
+
+  <dialog id="sharedDialog" class="shared" aria-labelledby="sharedTitle">
+    <div class="readme-head">
+      <h2 id="sharedTitle"></h2>
+      <button id="sharedClose" class="ghost" aria-label="Close">✕</button>
+    </div>
+    <p id="sharedBy" class="hint"></p>
+    <blockquote id="sharedMessage" hidden></blockquote>
+    <ul id="sharedList" class="shared-list"></ul>
+    <div class="shared-actions">
+      <button id="sharedSaveAll" class="primary">⭐ Save all to my lists</button>
+      <button id="sharedBrowse" class="ghost">Explore RepoRoam</button>
+    </div>
+  </dialog>
+
   <dialog id="doomDialog" class="doom">
     <div class="doom-emoji">🫠</div>
     <h2>Still with us?</h2>

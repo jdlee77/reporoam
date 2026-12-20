@@ -643,7 +643,7 @@ function savedItems() {
     saved: (a, b) => b.savedAt - a.savedAt,
     stars: (a, b) => b.stars - a.stars,
     name: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
-    updated: (a, b) => new Date(b.pushed_at) - new Date(a.pushed_at),
+    updated: (a, b) => (Date.parse(b.pushed_at) || 0) - (Date.parse(a.pushed_at) || 0),
   }[state.savedSort] || ((a, b) => b.savedAt - a.savedAt);
   return items.sort(by);
 }
@@ -700,7 +700,9 @@ function renderListBar() {
     persist();
     renderSaved();
   };
-  bar.append(title, rename, del);
+  const share = Object.assign(document.createElement("button"), { type: "button", className: "ghost small share-btn", textContent: "📤 Share" });
+  share.onclick = () => openShare(list);
+  bar.append(title, share, rename, del);
 }
 
 function savedItemEl(c) {
@@ -829,6 +831,247 @@ async function exportSaved() {
     $("#exportSaved").textContent = "Copy failed";
   }
   setTimeout(() => ($("#exportSaved").textContent = "Copy as Markdown"), 1500);
+}
+
+// ---------- Sharing lists ----------
+// A shared list lives entirely in the link's #fragment (never sent to any server):
+// JSON -> deflate (when the browser supports it) -> base64url.
+
+const SHARE_PREFIX = "#share=";
+const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+const clip = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+
+function b64urlEncode(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function b64urlDecode(str) {
+  const bin = atob(str.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+}
+async function pipeBytes(bytes, stream) {
+  const out = new Blob([bytes]).stream().pipeThrough(stream);
+  return new Uint8Array(await new Response(out).arrayBuffer());
+}
+
+async function encodeShare(payload) {
+  const raw = new TextEncoder().encode(JSON.stringify(payload));
+  if (typeof CompressionStream === "function") {
+    return `1.${b64urlEncode(await pipeBytes(raw, new CompressionStream("deflate-raw")))}`;
+  }
+  return `0.${b64urlEncode(raw)}`;
+}
+
+async function decodeShare(code) {
+  const [ver, data] = code.split(".", 2);
+  let bytes = b64urlDecode(data || "");
+  if (ver === "1") bytes = await pipeBytes(bytes, new DecompressionStream("deflate-raw"));
+  else if (ver !== "0") throw new Error("Unknown link format");
+  return sanitizeShare(JSON.parse(new TextDecoder().decode(bytes)));
+}
+
+// Shared links come from other people: keep only well-formed fields, cap sizes.
+function sanitizeShare(p) {
+  if (!p || typeof p !== "object" || !Array.isArray(p.r)) throw new Error("Not a RepoRoam list");
+  const repos = p.r.slice(0, 300).map((r) => Array.isArray(r) ? r : []).filter((r) => REPO_RE.test(r[0])).map((r) => ({
+    full_name: r[0],
+    description: clip(r[1], 300),
+    stars: Number.isFinite(r[2]) ? Math.max(0, Math.floor(r[2])) : 0,
+    language: clip(r[3], 40),
+    note: clip(r[4], 1000),
+    topics: Array.isArray(r[5]) ? r[5].slice(0, 6).map((t) => clip(t, 50)).filter(Boolean) : [],
+  }));
+  return { name: clip(p.n, 40) || "Shared list", emoji: clip(p.e, 16) || "📁", from: clip(p.by, 40), message: clip(p.m, 280), repos };
+}
+
+function shareItemsFor(list) {
+  return Object.values(state.saved).filter((c) => itemLists(c).includes(list.id)).sort((a, b) => b.savedAt - a.savedAt);
+}
+
+async function buildShareUrl(list) {
+  const payload = {
+    v: 1, n: list.name, e: list.emoji,
+    by: $("#shareFrom").value.trim() || undefined,
+    m: $("#shareMessage").value.trim() || undefined,
+    r: shareItemsFor(list).map((c) => {
+      const row = [c.full_name, clip(c.description || "", 200), c.stars || 0, c.language || "", $("#shareNotes").checked ? c.note || "" : "", (c.topics || []).slice(0, 3)];
+      while (row.length > 1 && (row.at(-1) === "" || (Array.isArray(row.at(-1)) && !row.at(-1).length))) row.pop();
+      return row;
+    }),
+  };
+  const url = new URL(location.href);
+  url.hash = "";
+  return `${url.origin}${url.pathname}${SHARE_PREFIX}${await encodeShare(payload)}`;
+}
+
+let shareTarget = null;
+
+function openShare(list) {
+  shareTarget = list;
+  const items = shareItemsFor(list);
+  $("#shareTitle").textContent = `Share ${list.emoji} ${list.name}`;
+  $("#shareSummary").textContent = items.length
+    ? `${items.length} repo${items.length === 1 ? "" : "s"}. Your friend can save any of them, or the whole list, into their own RepoRoam.`
+    : "This list is empty. Add some repos first.";
+  $("#shareFrom").value = store.get("rr.shareFrom", "");
+  $("#shareMessage").value = "";
+  $("#shareNotes").checked = true;
+  $("#shareNotes").closest("label").hidden = !items.some((c) => c.note);
+  $("#shareNative").hidden = !navigator.share;
+  $("#shareNative").disabled = $("#shareCopy").disabled = !items.length;
+  $("#shareWarn").hidden = true;
+  $("#shareDialog").showModal();
+}
+
+async function prepareShare() {
+  store.set("rr.shareFrom", $("#shareFrom").value.trim());
+  const url = await buildShareUrl(shareTarget);
+  const warn = $("#shareWarn");
+  warn.hidden = url.length < 6000;
+  warn.textContent = "This is a long link. Most apps handle it fine, but a few (like SMS) may cut it off. Try turning off notes or sharing a smaller list.";
+  return url;
+}
+
+async function shareNative() {
+  const url = await prepareShare();
+  const who = $("#shareFrom").value.trim();
+  try {
+    await navigator.share({
+      title: `${shareTarget.emoji} ${shareTarget.name} · RepoRoam`,
+      text: `${who ? `${who} shared` : "Check out"} a list of GitHub repos: ${shareTarget.emoji} ${shareTarget.name}`,
+      url,
+    });
+    $("#shareDialog").close();
+  } catch (err) {
+    if (err.name !== "AbortError") flash($("#shareNative"), "Couldn't share. Try Copy link");
+  }
+}
+
+async function shareCopy() {
+  const url = await prepareShare();
+  try {
+    await navigator.clipboard.writeText(url);
+    flash($("#shareCopy"), "Link copied ✓");
+  } catch {
+    prompt("Copy this link:", url);
+  }
+}
+
+function flash(btn, text) {
+  const orig = btn.dataset.label || (btn.dataset.label = btn.textContent);
+  btn.textContent = text;
+  clearTimeout(btn._t);
+  btn._t = setTimeout(() => (btn.textContent = orig), 1800);
+}
+
+// ---------- Opening a shared list ----------
+
+let incoming = null;
+
+function sharedToSaved(r, from) {
+  const [owner, name] = r.full_name.split("/");
+  return {
+    full_name: r.full_name, name, owner,
+    avatar: `https://avatars.githubusercontent.com/${owner}`,
+    url: `https://github.com/${r.full_name}`,
+    description: r.description, stars: r.stars, language: r.language, topics: r.topics,
+    note: r.note ? `${from || "Friend"}: ${r.note}` : "",
+    lists: [], savedAt: Date.now(),
+  };
+}
+
+function saveShared(r, listId) {
+  const existing = state.saved[r.full_name];
+  const item = existing || sharedToSaved(r, incoming.from);
+  if (!existing) state.saved[r.full_name] = item;
+  if (listId && !itemLists(item).includes(listId)) item.lists = [...itemLists(item), listId];
+  return item;
+}
+
+function renderIncoming() {
+  const s = incoming;
+  $("#sharedTitle").textContent = `${s.emoji} ${s.name}`;
+  $("#sharedBy").textContent = `${s.from ? `${s.from} shared` : "Someone shared"} ${s.repos.length} repo${s.repos.length === 1 ? "" : "s"} with you`;
+  $("#sharedMessage").hidden = !s.message;
+  $("#sharedMessage").textContent = s.message ? `“${s.message}”` : "";
+  const ul = $("#sharedList");
+  ul.replaceChildren();
+  for (const r of s.repos) {
+    const li = document.createElement("li");
+    li.className = "saved-item";
+    const head = document.createElement("div");
+    head.className = "saved-head";
+    const img = Object.assign(document.createElement("img"), { className: "avatar", alt: "", loading: "lazy", width: 28, height: 28 });
+    img.src = `https://avatars.githubusercontent.com/${r.full_name.split("/")[0]}?s=56`;
+    const a = Object.assign(document.createElement("a"), { href: `https://github.com/${r.full_name}`, target: "_blank", rel: "noopener", textContent: r.full_name });
+    a.addEventListener("click", engaged);
+    const meta = Object.assign(document.createElement("span"), { className: "hint", textContent: [`★ ${fmt.format(r.stars)}`, r.language].filter(Boolean).join(" · ") });
+    head.append(img, a, meta);
+    li.append(head);
+    if (r.description) li.append(Object.assign(document.createElement("p"), { textContent: r.description }));
+    if (r.note) li.append(Object.assign(document.createElement("p"), { className: "note-text", textContent: `💬 ${s.from || "Note"}: ${r.note}` }));
+    const actions = document.createElement("div");
+    actions.className = "saved-actions";
+    const save = Object.assign(document.createElement("button"), { type: "button", className: "ghost small" });
+    const sync = () => {
+      const on = !!state.saved[r.full_name];
+      save.textContent = on ? "★ Saved" : "☆ Save";
+      save.classList.toggle("on", on);
+    };
+    sync();
+    save.onclick = () => {
+      if (state.saved[r.full_name]) delete state.saved[r.full_name];
+      else saveShared(r);
+      persist();
+      renderSaved();
+      sync();
+    };
+    const read = Object.assign(document.createElement("button"), { type: "button", className: "ghost small", textContent: "📖 Read" });
+    read.onclick = () => openReadme({ full_name: r.full_name });
+    actions.append(save, read);
+    li.append(actions);
+    ul.append(li);
+  }
+  const all = $("#sharedSaveAll");
+  all.disabled = !s.repos.length;
+  all.textContent = "⭐ Save all to my lists";
+}
+
+function saveAllIncoming() {
+  const s = incoming;
+  const list = createList(`${s.emoji} ${s.name}`);
+  for (const r of s.repos) saveShared(r, list.id);
+  persist();
+  renderSaved();
+  renderIncoming();
+  const btn = $("#sharedSaveAll");
+  btn.textContent = `✓ Saved to “${list.emoji} ${list.name}”. Open it`;
+  btn.onclick = () => {
+    closeIncoming();
+    state.savedView = list.id;
+    renderSaved();
+    $("#savedDrawer").hidden = false;
+  };
+}
+
+function closeIncoming() {
+  $("#sharedDialog").close();
+}
+
+async function checkIncomingShare() {
+  if (!location.hash.startsWith(SHARE_PREFIX)) return;
+  const code = location.hash.slice(SHARE_PREFIX.length);
+  history.replaceState(null, "", location.pathname + location.search); // tidy the address bar
+  try {
+    incoming = await decodeShare(code);
+  } catch {
+    setStatus("That shared link looks broken or incomplete. Ask your friend to send it again.", "error");
+    return;
+  }
+  renderIncoming();
+  $("#sharedSaveAll").onclick = saveAllIncoming;
+  $("#sharedDialog").showModal();
 }
 
 // ---------- README peek ----------
@@ -967,6 +1210,13 @@ function init() {
     store.set("rr.token", state.token);
     persist();
   });
+
+  $("#shareCopy").onclick = shareCopy;
+  $("#shareNative").onclick = shareNative;
+  $("#sharedClose").onclick = closeIncoming;
+  $("#sharedBrowse").onclick = closeIncoming;
+  window.addEventListener("hashchange", checkIncomingShare);
+  checkIncomingShare();
 
   document.addEventListener("keydown", (e) => {
     if (e.target.closest("input, select, textarea, dialog")) return;

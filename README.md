@@ -21,6 +21,14 @@ Repos you've already been shown are hidden by default, so everything is new. Sav
 
 Keyboard shortcut: `s` is Surprise me.
 
+### Organizing and sharing saved repos
+
+- **Lists.** You start with 🧪 To try, ❤️ Favorites and 📚 Learn from, and can make, rename and delete your own. A repo can be in several lists. When you save a repo in the feed, the card offers one-tap "Add to a list".
+- **Notes, search and sorting.** Add a personal note to any saved repo. The ⭐ drawer has tabs for each list (plus 📥 Unsorted), a search that covers names, descriptions, topics and notes, and sorting by saved date, stars, name or last update.
+- **Share a list with friends.** Open a list in the drawer and tap **📤 Share**. You can add your name and a message, and choose whether to include your notes. On phones this opens the share sheet; anywhere else, copy the link. When a friend opens it, they see the list and can save single repos or **Save all**, which creates the same list in their RepoRoam.
+
+  There's no server: the whole list is compressed into the link's `#` fragment, which browsers don't send to any server. A list of a few dozen repos makes a link of a few thousand characters.
+
 ## Run it
 
 No build step and no dependencies. It's plain HTML, CSS and JS modules:
