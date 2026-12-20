@@ -25,15 +25,15 @@ Keyboard shortcut: `s` is Surprise me.
 
 - **Lists.** You start with 🧪 To try, ❤️ Favorites and 📚 Learn from, and can make, rename and delete your own. A repo can be in several lists. When you save a repo in the feed, the card offers one-tap "Add to a list".
 - **Notes, search and sorting.** Add a personal note to any saved repo. The ⭐ drawer has tabs for each list (plus 📥 Unsorted), a search that covers names, descriptions, topics and notes, and sorting by saved date, stars, name or last update.
-- **Share a list with friends.** Open a list in the drawer and tap **📤 Share**. You can add your name and a message, and choose whether to include your notes. On phones this opens the share sheet; anywhere else, copy the link. When a friend opens it, they see the list and can save single repos or **Save all**, which creates the same list in their RepoRoam.
+- **Share a list with friends.** Open a list in the drawer and tap **📤 Share**. You can add your name so your friend knows who sent it. On phones this opens the share sheet; anywhere else, copy the link. When a friend opens it, they see the list and can save single repos or **Save all**, which creates the same list in their RepoRoam.
 
-  There's no server. The link holds only the list name, the repo names and your optional name, message and notes, as a short readable address in the `#` fragment, which browsers never send to any server. For example:
+  There's no server. The link holds only the list name, the repo names and your optional name, as a short readable address in the `#` fragment, which browsers never send to any server. For example:
 
   ```
   https://example.com/reporoam/#l=Terminal+tools&e=2328-fe0f&by=Sam&r=neovim/neovim,junegunn/fzf,sharkdp/bat
   ```
 
-  Descriptions, stars and languages aren't in the link. Your friend's app looks them up from GitHub when the list opens, so a list of a dozen repos is only a couple hundred characters. Notes are left out by default because they make links longer. Links from the first version of sharing still open.
+  Descriptions, stars and languages aren't in the link. Your friend's app looks them up from GitHub when the list opens, so a list of a dozen repos is only a couple hundred characters. Your private notes are never put in a link. Links from earlier versions of sharing still open.
 
 ## Run it
 
