@@ -142,13 +142,16 @@
       <label class="field">Message <small>(optional)</small>
         <textarea id="shareMessage" rows="2" maxlength="280" placeholder="Thought you'd like these!"></textarea>
       </label>
-      <label class="check"><input type="checkbox" id="shareNotes" checked /> Include my notes</label>
+      <label class="check"><input type="checkbox" id="shareNotes" /> Include my notes <small>(makes the link longer)</small></label>
+      <label class="field">Your link <small id="shareLen"></small>
+        <input id="shareLink" readonly spellcheck="false" />
+      </label>
       <p id="shareWarn" class="hint warn" hidden></p>
       <div class="share-actions">
         <button type="button" id="shareNative" class="primary" hidden>📤 Share…</button>
         <button type="button" id="shareCopy" class="ghost">🔗 Copy link</button>
       </div>
-      <p class="hint small-print">The list travels inside the link itself. Nothing is uploaded anywhere.</p>
+      <p class="hint small-print">The link holds just the list name and repo names. Nothing is uploaded anywhere, and your friend's app looks up the details from GitHub.</p>
     </form>
   </dialog>
 
@@ -159,6 +162,7 @@
     </div>
     <p id="sharedBy" class="hint"></p>
     <blockquote id="sharedMessage" hidden></blockquote>
+    <p id="sharedNotice" class="hint warn" hidden></p>
     <ul id="sharedList" class="shared-list"></ul>
     <div class="shared-actions">
       <button id="sharedSaveAll" class="primary">⭐ Save all to my lists</button>
